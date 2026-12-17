@@ -32,12 +32,6 @@
 	],
 	// Storage for MP3 files you upload in the admin panel. Create it once: `npx wrangler r2 bucket create wordduel-music`.
 	// (Not using uploads? Delete this line; everything else works and the upload form shows a setup message.)
-	"r2_buckets": [
-		{
-			"binding": "MUSIC",
-			"bucket_name": "wordduel-music"
-		}
-	],
 	// Persistent records. Run `npx wrangler d1 create wordduel-db` and paste the id below.
 	"d1_databases": [
 		{
