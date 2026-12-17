@@ -339,9 +339,26 @@ function onState(st) {
   refreshPanel();
   music.sync(st.music, S.clockOffset, st.serverNow, st.settings?.musicEnabled !== false);
   const myTurn = st.turn === st.seat;
-  if (st.phase === 'playing' && myTurn && S.lastTurn === false) sfx.turn();
+  if (st.phase === 'playing' && myTurn && S.lastTurn !== true) notifyTurn();
   S.lastTurn = st.phase === 'playing' ? myTurn : null;
 }
+
+// Make it obvious when the turn comes to you: chime, vibration, a "YOUR TURN" flash, and a blinking tab title when the tab is in the background.
+const BASE_TITLE = document.title;
+let titleTimer = 0;
+function notifyTurn() {
+  sfx.turn();
+  try { navigator.vibrate?.([140, 70, 140]); } catch { /* not supported */ }
+  let f = document.getElementById('turnFlash');
+  if (!f) { f = h('div', { id: 'turnFlash', 'aria-hidden': 'true' }, h('span', {}, 'YOUR TURN')); document.body.append(f); }
+  f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  if (document.hidden) {
+    clearInterval(titleTimer);
+    let on = false;
+    titleTimer = setInterval(() => { on = !on; document.title = on ? '▶ YOUR TURN! - WordDuel' : BASE_TITLE; }, 900);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearInterval(titleTimer); document.title = BASE_TITLE; } });
 
 function onEvent(m) {
   const st = S.st;

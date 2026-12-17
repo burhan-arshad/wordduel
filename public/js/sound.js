@@ -28,7 +28,7 @@ const play = (fn) => () => { if (enabled && !muted) fn(); };
 export const sfx = {
   correct: play(() => { tone(660, 0, 0.14, 'triangle'); tone(880, 0.1, 0.2, 'triangle'); }),
   wrong: play(() => { tone(220, 0, 0.18, 'sawtooth', 0.07); tone(150, 0.12, 0.25, 'sawtooth', 0.07); }),
-  turn: play(() => tone(520, 0, 0.12, 'sine', 0.09)),
+  turn: play(() => { tone(659, 0, 0.16, 'triangle', 0.22); tone(880, 0.14, 0.2, 'triangle', 0.22); tone(1175, 0.3, 0.32, 'triangle', 0.22); }),
   hint: play(() => { tone(740, 0, 0.12, 'sine'); tone(988, 0.12, 0.2, 'sine'); }),
   chat: play(() => tone(880, 0, 0.08, 'sine', 0.06)),
   start: play(() => { [392, 523, 659].forEach((f, i) => tone(f, i * 0.09, 0.18, 'triangle')); }),

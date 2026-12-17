@@ -165,6 +165,7 @@ async function noHScroll(page, label) {
       await first.locator('#gameMsg.bad').waitFor();
       await second.locator('.key .opp').first().waitFor(); // opponent tried this letter on my word (marker)
       await second.locator('.turnbar.mine').waitFor();
+      assert.equal(await second.locator('#turnFlash.go').count(), 1, 'the player whose turn it just became gets the YOUR TURN flash');
     });
 
     await step('synonym hint: popup for the opponent, manual answer, delivered to requester (full workflow)', async () => {
