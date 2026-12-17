@@ -23,7 +23,7 @@
     {
       "binding": "DB",
       "database_name": "wordduel-db",
-      "database_id": "REPLACE_WITH_YOUR_DATABASE_ID",
+      "database_id": "4a2cc9e8-c6ff-47fd-b382-5a2f17d22831",
       "migrations_dir": "migrations"
     }
   ],
