@@ -92,7 +92,7 @@ const fail = (code: string, message: string): Fail => ({ ok: false, code, messag
 
 export const MAX_CHAT_LEN = 300;
 export const MAX_CHAT_HISTORY = 200;
-export const MAX_SYNONYM_LEN = 30;
+export const MAX_SYNONYM_LEN = 120;
 
 // ---------------------------------------------------------------- helpers
 
@@ -319,10 +319,10 @@ export function respondHint(s: RoomState, seat: number, id: unknown, resp: HintR
   }
   const word = s.players[owner].word!;
   if (r.type === 'synonym') {
-    if (typeof resp.synonym !== 'string') return fail('invalid_hint', 'Enter a synonym or related word.');
+    if (typeof resp.synonym !== 'string') return fail('invalid_hint', 'Enter a hint.');
     const text = resp.synonym.replace(/\s+/g, ' ').trim();
     if (text.length < 2 || text.length > MAX_SYNONYM_LEN) return fail('invalid_hint', `Hint must be 2-${MAX_SYNONYM_LEN} characters.`);
-    if (!/^[A-Za-z][A-Za-z '\-]*$/.test(text)) return fail('invalid_hint', 'Use letters only (spaces, - and \' allowed).');
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} '’".,!?:;()\-]*$/u.test(text)) return fail('invalid_hint', 'Use letters, numbers and simple punctuation only.');
     const squashed = text.toUpperCase().replace(/[^A-Z]/g, '');
     if (squashed === word || squashed.includes(word))
       return fail('invalid_hint', "That would give away your secret word. Use a different word.");

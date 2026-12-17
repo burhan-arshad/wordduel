@@ -476,3 +476,61 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 @keyframes turnpop { from { transform: scale(0.6); } }
 .turnbar.mine { animation: turnglow 1.3s ease-in-out infinite; font-size: 19px; }
 @keyframes turnglow { 50% { box-shadow: 0 0 40px rgba(52, 211, 153, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.12); } }
+
+/* =====================================================================
+   v3: game screen fits one phone screen (iPhone 11 Pro: 375 x 635 visible in Safari) - no scrolling
+   ===================================================================== */
+html { -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior-y: contain; }
+button, .key { touch-action: manipulation; }
+body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+.screen > .game, .game { flex: 1; gap: 8px; min-height: 0; }
+.game .kb { margin-top: auto; gap: 6px; }
+.game .key { height: clamp(38px, 6.9dvh, 52px); font-size: 16px; border-radius: 11px; }
+.game .kb .kr { gap: 4px; }
+/* header strip: avatar + name + stats on tight rows */
+.game .hud { gap: 6px; }
+.game .hp { padding: 6px 9px; border-radius: 16px; }
+.game .hp .who { font-size: 13px; gap: 6px; }
+.game .hp .who .avatar { --s: 22px; width: 22px !important; height: 22px !important; }
+.game .hp .nums { gap: 8px; font-size: 11px; margin-top: 1px; flex-wrap: nowrap; white-space: nowrap; }
+.game .hp .nums b { font-size: 13px; }
+.game .hp .nums svg { width: 12px; height: 12px; margin-right: 2px; }
+.game .turnbar { padding: 7px 10px; font-size: 15px; border-radius: 14px; line-height: 1.2; }
+.game .turnbar.mine { font-size: 16px; }
+/* the board: their word big, my word small underneath */
+.game .board { padding: 10px 8px 8px; border-radius: 20px; }
+.game .board .lbl { font-size: 12px; margin-bottom: 6px; }
+.game .tile { width: min(44px, calc((min(100vw, 620px) - 56px) / var(--per) - 6px)); font-size: clamp(16px, 5vw, 26px); border-radius: 11px; box-shadow: 0 4px 0 #08070b, inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.game .tiles { gap: 5px; }
+.game .tiles.small .tile { width: min(28px, calc((min(100vw, 620px) - 56px) / var(--per) - 6px)); font-size: clamp(11px, 3.2vw, 15px); border-radius: 8px; box-shadow: 0 3px 0 #08070b; }
+.game .mini { margin-top: 8px; padding-top: 6px; }
+.game .mini .lbl { margin-bottom: 4px; font-size: 11px; }
+.game .hints { margin-top: 8px; gap: 4px; max-height: 76px; overflow-y: auto; }
+.game .hintline { padding: 5px 10px; font-size: 13px; line-height: 1.25; border-radius: 11px; }
+.game .msgline { min-height: 18px; font-size: 13px; line-height: 1.2; }
+.game .legend { font-size: 10px; }
+.game .tools { gap: 8px; }
+.game .tools .btn { flex-direction: row; gap: 6px; min-height: 40px; padding: 4px 8px; font-size: 13px; border-radius: 14px; flex-wrap: wrap; }
+.game .tools .btn small { font-size: 11px; }
+@media (max-height: 740px) { .game .legend { display: none; } }
+@media (max-height: 600px) { .game .mini .lbl { display: none; } .game .key { height: 34px; } }
+
+/* bottom bar a bit slimmer everywhere */
+#dock { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); }
+.dockrow { padding: 4px; }
+.dockrow input { min-height: 40px; }
+#dock .btn { min-height: 40px; }
+#dock .btn.icon { width: 40px; }
+.bubbles { margin-bottom: 6px; }
+
+/* synonym hint box */
+.hintwrap { position: relative; }
+.hintbox { min-height: 62px !important; font-size: 16px; resize: none; line-height: 1.3; padding: 10px 12px; }
+.hintwrap .count { position: absolute; right: 10px; bottom: 6px; font-size: 11px; pointer-events: none; }
+.popup { max-height: calc(100dvh - 24px); overflow-y: auto; }
+
+/* toasts: compact, sit just above the bottom bar */
+#toasts { bottom: calc(72px + env(safe-area-inset-bottom)); gap: 6px; }
+.toast { padding: 7px 14px; font-size: 14px; border-radius: 14px; max-width: 360px; }
+.toast:nth-last-child(n+3) { display: none; }

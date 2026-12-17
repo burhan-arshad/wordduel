@@ -84,3 +84,8 @@ YouTube check (disables blocked videos) and the embeddable-only search are teste
 The R2 bucket and MP3 upload were removed (music is YouTube-only). Chat is now a box in the bottom bar. Result of the last run: 63 of 63 unit/integration and 21 of 21 browser checks pass. Not tested: real Cloudflare, real YouTube, real phones.
 ## Update: seek / skip inside a song
 (at that time) 65 of 65 unit/integration and 21 of 21 browser checks pass. Covered: server-side seek and +/-10 s skip (clamping, paused stays paused, bad input refused), both players receiving the new position, and the slider and buttons moving a stand-in YouTube player on both devices. Not tested: dragging the slider on a real phone, or seeking in a real MP3/YouTube stream.
+
+## Update: compact game screen and longer hints
+- The game screen is checked in the browser suite at 375 x 635 (iPhone 11 Pro with Safari toolbars): it must fit without vertical scrolling, with a hint on the board.
+- Synonym hints are free text up to 120 characters (letters, numbers, simple punctuation; no markup). Engine tests cover long sentences and rejection of leaks or markup.
+- Last run: 64 of 64 unit/integration, 21 of 21 browser checks. Not tested: a real iPhone.

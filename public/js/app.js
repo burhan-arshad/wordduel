@@ -536,7 +536,7 @@ function screenGame() {
   const synBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'synonym' }) });
   const letBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'letter' }) });
   const mini = h('div', { class: 'mini' }, h('div', { class: 'lbl' }, 'Your word (your opponent is guessing it)'), myTiles);
-  const el = h('div', { class: 'stack' },
+  const el = h('div', { class: 'stack game' },
     h('div', { class: 'hud' }, hudMe, h('div', { class: 'vs' }, 'VS'), hudOpp),
     turnbar,
     h('div', { class: 'card board' }, theirLbl, theirTiles, hints, mini),
@@ -579,7 +579,7 @@ function screenGame() {
     }
     // hints received
     hints.replaceChildren(...st.hintHistory.filter((x) => x.requester === me && x.type === 'synonym' && x.status === 'completed')
-      .map((x) => h('div', { class: 'hintline' }, 'Your opponent’s hint: ', h('b', {}, String(x.payload).toUpperCase()))));
+      .map((x) => h('div', { class: 'hintline' }, 'Your opponent’s hint: ', h('b', {}, /\s/.test(String(x.payload)) ? String(x.payload) : String(x.payload).toUpperCase()))));
     // hint buttons
     const left = st.hintsLeft[me];
     const pend = (type) => st.outgoing.some((o) => o.type === type);
@@ -653,7 +653,8 @@ function incomingPopup(inc) {
   const busy = S.responding.has(inc.id);
   const isLetter = inc.type === 'letter';
   const status = h('span', { class: 'chip' }, inc.status === 'accepted' ? 'Delivered' : 'Pending');
-  const synInput = h('input', { type: 'text', maxlength: 30, placeholder: 'Enter synonym or related word', 'aria-label': 'Hint', value: synonymDraft, disabled: busy, oninput: () => { synonymDraft = synInput.value; sendBtn.disabled = busy || synInput.value.trim().length < 2; } });
+  const count = h('span', { class: 'sub count' }, `${synonymDraft.length}/120`);
+  const synInput = h('textarea', { rows: 2, maxlength: 120, class: 'hintbox', placeholder: 'Write a synonym, a clue or a short sentence…', 'aria-label': 'Hint', disabled: busy, oninput: () => { synonymDraft = synInput.value; count.textContent = `${synInput.value.length}/120`; sendBtn.disabled = busy || synInput.value.trim().length < 2; } }, synonymDraft);
   const sendBtn = h('button', { class: 'btn good grow', disabled: true, onclick: () => {
     S.responding.add(inc.id); sendBtn.disabled = true; decl.disabled = true;
     if (isLetter) send({ t: 'hint_respond', requestId: inc.id, action: 'submit', letter: letterChoice });
@@ -677,8 +678,8 @@ function incomingPopup(inc) {
     h('div', { class: 'meta' },
       h('span', {}, h('b', {}, inc.requesterNickname), ` · ${isLetter ? 'Letter hint' : 'Synonym hint'}`),
       status, h('span', {}, 'Time left ', timerEl(inc.expiresAt))),
-    isLetter ? h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Pick one letter from your word to reveal (every copy of it will show):') : h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Type any synonym or related word. Don’t give away the word itself!'),
-    isLetter ? opts : synInput,
+    isLetter ? h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Pick one letter from your word to reveal (every copy of it will show):') : h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Type a synonym, a clue or a short sentence (up to 120 characters). Don’t give away the word itself!'),
+    isLetter ? opts : h('div', { class: 'hintwrap' }, synInput, count),
     h('div', { class: 'row', style: 'margin-top:10px' }, sendBtn, decl));
   node.dataset.sig = incomingSig(inc);
   return node;

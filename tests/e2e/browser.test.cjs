@@ -179,10 +179,10 @@ async function noHScroll(page, label) {
       await shot(B, '06-hint-popup');
       const send = B.getByRole('button', { name: 'Send Hint' });
       assert.ok(await send.isDisabled(), 'cannot send an empty hint');
-      await B.fill('input[aria-label="Hint"]', 'happy'); // leaking the word is refused by the server
+      await B.fill('textarea[aria-label="Hint"]', 'happy'); // leaking the word is refused by the server
       await send.click();
       await B.locator('.toast.err').waitFor();
-      await B.fill('input[aria-label="Hint"]', 'joyful');
+      await B.fill('textarea[aria-label="Hint"]', 'joyful');
       await send.click();
       await A.locator('.hintline', { hasText: "Your opponent’s hint: JOYFUL" }).waitFor();
       await B.locator('.popup').waitFor({ state: 'detached' });
@@ -213,6 +213,14 @@ async function noHScroll(page, label) {
       assert.ok(Number(attempts) <= 1, 'hints are not attempts');
       await shot(A, '07-after-hints');
       await noHScroll(A, 'game');
+      // iPhone 11 Pro with Safari's toolbars: ~375 x 635 visible. The whole game (with hints on the board) must fit without scrolling.
+      const vp = A.viewportSize();
+      await A.setViewportSize({ width: 375, height: 635 });
+      await A.waitForTimeout(300);
+      const fit = await A.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: window.innerHeight }));
+      await shot(A, '07b-iphone11pro-fit');
+      assert.ok(fit.sh <= fit.ih + 1, `game screen should fit 375x635 without scrolling (scrollHeight ${fit.sh} > ${fit.ih})`);
+      await A.setViewportSize(vp);
       await A.setViewportSize({ width: 393, height: 727 });
     });
 

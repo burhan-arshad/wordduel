@@ -410,3 +410,16 @@ test('shared music: seek and skip move the position for both players, keep play/
     assert.equal(E.applyMusic(s, { action: 'skip', deltaMs: bad }, tracks, 11_000).ok, false);
   }
 });
+
+test('synonym hints may be free text up to 120 characters, with simple punctuation, but never leak the word or contain markup', () => {
+  const s = playing('BANANA', 'HAPPY');
+  const long = 'Feeling really glad, like when you win a game with your best friend!';
+  assert.ok(long.length > 30 && long.length <= E.MAX_SYNONYM_LEN);
+  E.requestHint(s, 0, 'synonym', T0, 'a');
+  for (const bad of ['x'.repeat(E.MAX_SYNONYM_LEN + 1), '<b>glad</b>', 'it is not unhappy at all', 'h a p p y']) {
+    const r = E.respondHint(s, 1, 'a', { action: 'submit', synonym: bad }, T0 + 1);
+    assert.ok(!r.ok && r.code === 'invalid_hint', `reject ${bad.slice(0, 20)}`);
+  }
+  const ok = E.respondHint(s, 1, 'a', { action: 'submit', synonym: long }, T0 + 2);
+  assert.ok(ok.ok, 'long sentence with punctuation is accepted');
+});
