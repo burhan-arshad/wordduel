@@ -54,7 +54,7 @@ function show(name, el, update) {
 // ---------------------------------------------------------------- navigation
 function logo(sub) {
   return h('div', { class: 'logo' },
-    h('div', { class: 'tiles', 'aria-hidden': 'true' }, ...'WORD'.split('').map((c) => h('span', {}, c))),
+    h('div', { class: 'tiles', 'aria-hidden': 'true' }, ...'WORDDUEL'.split('').map((c) => h('span', {}, c))),
     h('div', { class: 'mark' }, 'WordDuel'),
     h('div', { class: 'byline' }, 'by ', h('b', {}, 'Burhan')),
     sub ? h('div', { class: 'tag' }, sub) : null);
@@ -77,9 +77,9 @@ function screenHome() {
         h('button', { class: 'btn grow', onclick: () => screenLeaderboard() }, icon('trophy'), 'Leaderboard'),
         h('button', { class: 'btn grow', onclick: () => screenAbout() }, icon('info'), 'About'),
         h('button', { class: 'btn grow', onclick: () => screenCredits() }, icon('heart'), 'Credits'))),
-    h('div', { class: 'card' },
+    h('div', { class: 'card howto' },
       h('h2', {}, 'How it works'),
-      h('ol', { class: 'sub', style: 'margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px' },
+      h('ol', { class: 'steps' },
         h('li', {}, 'Create a room and send the link to a friend.'),
         h('li', {}, 'Each of you secretly picks a word.'),
         h('li', {}, 'Take turns guessing one letter of the other’s word.'),
@@ -212,7 +212,7 @@ function screenCredits() {
 
 // ---------------------------------------------------------------- websocket
 function enterRoom(code) {
-  S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null;
+  S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null; $('dock').dataset.built = '';
   S.acked.clear(); S.responding.clear();
   screenLoading('Entering the room…');
   connect(code);
@@ -745,26 +745,54 @@ function screenClosed() {
 }
 
 // ---------------------------------------------------------------- dock + side panel (chat, music, hint history)
+// The chat box lives right in the bottom bar: type and press Enter, no menu to open. New messages pop up above it for a few seconds.
+const BUBBLE_MS = 9000;
+let bubbleTimer = 0;
 function renderDock(st) {
   const dock = $('dock');
   dock.hidden = false;
   const chatOn = st.settings.chatEnabled, musicOn = st.settings.musicEnabled;
-  dock.replaceChildren(...[
-    chatOn ? h('button', { class: 'btn', onclick: () => openPanel('chat') }, icon('message-circle'), 'Chat', S.unread ? h('span', { class: 'badge' }, String(Math.min(S.unread, 9))) : null) : null,
-    musicOn ? h('button', { class: 'btn', onclick: () => openPanel('music') }, icon('music'), 'Music') : null,
-    st.hintHistory.length ? h('button', { class: 'btn', onclick: () => openPanel('hints') }, icon('lightbulb'), 'Hints') : null].filter(Boolean));
+  const key = `${chatOn}`;
+  if (dock.dataset.built !== key) { // build the skeleton once, so typing is never interrupted by a re-render
+    dock.dataset.built = key;
+    let row;
+    if (chatOn) {
+      const input = h('input', { type: 'text', maxlength: 300, placeholder: 'Say something…', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'Chat message' });
+      row = h('form', { class: 'dockrow', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; if (send({ t: 'chat', text: t })) input.value = ''; } },
+        input, h('button', { class: 'btn primary icon', type: 'submit', 'aria-label': 'Send message' }, icon('send')), h('span', { class: 'dockbtns' }));
+    } else row = h('div', { class: 'dockrow' }, h('span', { class: 'dockbtns' }));
+    dock.replaceChildren(h('div', { class: 'bubbles', 'aria-live': 'polite' }), row);
+  }
+  dock.querySelector('.dockbtns').replaceChildren(...[
+    chatOn ? h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Chat history', title: 'Chat history', onclick: () => openPanel('chat') }, icon('message-circle')) : null,
+    musicOn ? h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Music', title: 'Music', onclick: () => openPanel('music') }, icon('music')) : null,
+    st.hintHistory.length ? h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Hints', title: 'Hints', onclick: () => openPanel('hints') }, icon('lightbulb')) : null].filter(Boolean));
+  renderBubbles();
+}
+
+function renderBubbles() {
+  const box = $('dock').querySelector('.bubbles');
+  if (!box || !S.st) return;
+  const now = Date.now();
+  const fresh = S.chat.filter((m) => m.seenAt && now - m.seenAt < BUBBLE_MS).slice(-3);
+  box.replaceChildren(...fresh.map((m) => {
+    const mine = m.seat === S.st.seat;
+    return h('div', { class: `bubble${mine ? ' me' : ''}` }, h('b', {}, mine ? 'You' : m.nickname), ' ', m.text);
+  }));
+  clearTimeout(bubbleTimer);
+  if (fresh.length) bubbleTimer = setTimeout(renderBubbles, BUBBLE_MS - (now - fresh[0].seenAt) + 50);
 }
 
 function addChat(msg) {
-  if (!S.chat.some((x) => x.id === msg.id)) S.chat.push(msg);
+  if (!S.chat.some((x) => x.id === msg.id)) S.chat.push({ ...msg, seenAt: Date.now() });
   const mine = S.st && msg.seat === S.st.seat;
   if (S.panel === 'chat') refreshPanel(true);
-  else if (!mine) { S.unread++; if (S.st) renderDock(S.st); sfx.chat(); }
+  if (!mine) sfx.chat();
+  renderBubbles();
 }
 
 function openPanel(tab) {
   S.panel = tab;
-  if (tab === 'chat') { S.unread = 0; if (S.st) renderDock(S.st); }
   const wrap = $('panelWrap');
   wrap.hidden = false;
   wrap.onclick = (e) => { if (e.target === wrap) closePanel(); };
@@ -812,7 +840,7 @@ function chatMsg(m, st) {
 }
 
 function chatBody(st) {
-  const input = h('input', { type: 'text', maxlength: 300, placeholder: 'Message…', autocomplete: 'off', 'aria-label': 'Chat message' });
+  const input = h('input', { type: 'text', maxlength: 300, placeholder: 'Message…', autocomplete: 'off', 'aria-label': 'Chat history message' });
   const log = h('div', { class: 'chatlog', 'aria-live': 'polite' }, ...(S.chat.length ? S.chat.map((m) => chatMsg(m, st)) : [h('div', { class: 'sub center', style: 'margin:auto' }, 'Say hi to your opponent')]));
   const form = h('form', { class: 'chatform', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; if (send({ t: 'chat', text: t })) input.value = ''; } },
     input, h('button', { class: 'btn primary icon', type: 'submit', 'aria-label': 'Send message' }, icon('send')));
@@ -833,6 +861,22 @@ function hintsBody(st) {
     h('div', { class: 'hist' }, ...(rows.length ? rows : [h('div', { class: 'sub center' }, 'No hint requests yet.')])));
 }
 
+// After the listener lets go of the slider, keep showing their chosen spot until the server's new position has arrived.
+const heldSeek = () => (S.seekHold && Date.now() < S.seekHold.until ? S.seekHold.value : null);
+const fmtClock = (sec) => { const s = Math.max(0, Math.floor(Number(sec) || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// Keeps the song-position slider moving (without re-rendering the panel). Not while the user is dragging it.
+setInterval(() => {
+  const el = document.querySelector('[data-seek]');
+  if (!el || S.seeking) return;
+  const dur = music.duration();
+  el.max = String(Math.max(0, Math.floor(dur)));
+  el.disabled = dur <= 0;
+  const shown = heldSeek() ?? music.position();
+  el.value = String(Math.min(Math.floor(shown), Math.floor(dur)));
+  const p = document.querySelector('[data-pos]'); if (p) p.textContent = fmtClock(shown);
+  const d = document.querySelector('[data-dur]'); if (d) d.textContent = fmtClock(dur);
+}, 400);
+
 function musicBody(st) {
   const m = st.music;
   const cur = m.track;
@@ -840,6 +884,7 @@ function musicBody(st) {
   for (const t of S.tracks) { if (!cats.has(t.category)) cats.set(t.category, []); cats.get(t.category).push(t); }
   const vol = h('input', { type: 'range', min: 0, max: 100, value: String(Math.round(music.volume * 100)), 'aria-label': 'My volume', oninput: () => music.setVolume(vol.value / 100) });
   const mc = (action) => () => { music.unlock(); send({ t: 'music', action }); };
+  const dur0 = Math.floor(music.duration()), pos0 = Math.min(Math.floor(heldSeek() ?? music.position()), dur0); // so the slider does not flash empty on every re-render
   const isYT = !!(cur && ytIdOf(cur.url));
   const slot = isYT && (!music.audioOnly || music.blocked) ? h('div', { class: 'ytslot', 'aria-label': 'Video from YouTube' }) : null;
   music.place(slot);
@@ -851,10 +896,19 @@ function musicBody(st) {
       slot,
       isYT && music.blocked ? h('div', { class: 'sub center' }, 'Your browser needs one tap on the video to allow sound. Tap the video once.') : null,
       isYT && music.status ? h('div', { class: 'sub center', 'data-ytstatus': '' }, `Player: ${music.status}`) : null,
+      cur ? h('div', { class: 'seek' },
+        h('span', { class: 't', 'data-pos': '' }, fmtClock(pos0)),
+        h('input', { type: 'range', min: 0, max: dur0, step: 1, value: pos0, disabled: dur0 <= 0, 'data-seek': '', 'aria-label': 'Song position',
+          onpointerdown: () => { S.seeking = true; }, onpointerup: () => { S.seeking = false; },
+          oninput: (e) => { const l = document.querySelector('[data-pos]'); if (l) l.textContent = fmtClock(e.target.value); },
+          onchange: (e) => { S.seeking = false; S.seekHold = { value: Number(e.target.value), until: Date.now() + 1500 }; music.unlock(); send({ t: 'music', action: 'seek', toMs: Math.round(Number(e.target.value) * 1000) }); } }),
+        h('span', { class: 't', 'data-dur': '' }, fmtClock(dur0))) : null,
       h('div', { class: 'ctl' },
-        h('button', { class: 'btn icon', 'aria-label': 'Previous', onclick: mc('prev') }, icon('skip-back')),
+        h('button', { class: 'btn icon', 'aria-label': 'Previous song', onclick: mc('prev') }, icon('skip-back')),
+        h('button', { class: 'btn icon', 'aria-label': 'Back 10 seconds', onclick: () => { music.unlock(); send({ t: 'music', action: 'skip', deltaMs: -10000 }); } }, icon('rewind')),
         h('button', { class: 'btn primary icon', 'aria-label': m.playing ? 'Pause' : 'Play', onclick: mc(m.playing ? 'pause' : 'play') }, icon(m.playing ? 'pause' : 'play')),
-        h('button', { class: 'btn icon', 'aria-label': 'Next', onclick: mc('next') }, icon('skip-forward'))),
+        h('button', { class: 'btn icon', 'aria-label': 'Forward 10 seconds', onclick: () => { music.unlock(); send({ t: 'music', action: 'skip', deltaMs: 10000 }); } }, icon('fast-forward')),
+        h('button', { class: 'btn icon', 'aria-label': 'Next song', onclick: mc('next') }, icon('skip-forward'))),
       h('label', { class: 'field' }, h('span', { class: 'row' }, icon('volume-2'), 'My volume (only affects you)'), vol), enable,
       h('label', { class: 'row', style: 'justify-content:center;margin-top:10px;color:var(--muted);font-size:14px' },
         h('input', { type: 'checkbox', checked: !isSfxMuted(), onchange: (e) => setSfxMuted(!e.target.checked) }), 'Sound effects'),

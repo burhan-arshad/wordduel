@@ -8,7 +8,6 @@ Do these in order, in a terminal inside the project folder. (Windows: use PowerS
 1. **Install tools**: Node.js 20 or 22 from https://nodejs.org, then `npm install`.
 2. **Log in**: `npx wrangler login` (a browser opens; click Allow). Free Cloudflare account is enough.
 3. **Create the database**: `npx wrangler d1 create wordduel-db`. Copy the printed `database_id` into `wrangler.jsonc` (replace `REPLACE_WITH_YOUR_DATABASE_ID`).
-3b. **Create the file storage for MP3 uploads**: `npx wrangler r2 bucket create wordduel-music`. (If it says R2 is not enabled, open Cloudflare dashboard -> R2 Object Storage and enable it once; the free plan includes 10 GB. Do not want uploads? Delete the `r2_buckets` line in `wrangler.jsonc`.)
 4. **Create tables**: `npx wrangler d1 migrations apply wordduel-db --remote` and answer `y`.
 5. **Set the two secrets** (you are asked to type each value; do not pipe them with `echo`):
    * `npx wrangler secret put ADMIN_PASSWORD` - your admin password, 8+ characters.
@@ -76,8 +75,6 @@ How WordDuel stays small: static files are served without invoking the Worker; e
 **Free tiers are not unlimited.** If you hit a limit, Cloudflare returns errors until the daily reset (Workers) - players would see failed requests. Watch the dashboard, and consider the paid Workers plan if the game becomes popular.
 
 
-## Uploading MP3 files (R2) and custom domain
+## Custom domain
 
-* **Uploads survive deployments.** Files you upload in Admin -> Music -> *Upload an MP3* are stored in the R2 bucket, not in Git, so `git push` / redeploys never remove them. You only need the bucket to exist (step 3b) before the first deploy, because the Worker is bound to it.
-* **Quality / size:** max 15 MB per file. Export at 64 kbps to save space (about 2 MB for 4 minutes, so roughly 5,000 songs fit in the free 10 GB). With ffmpeg: `ffmpeg -i input.mp3 -b:a 64k output.mp3`.
 * **Own domain:** Workers & Pages -> `wordduel` -> Settings -> Domains & Routes -> Add -> *Custom domain* -> enter a sub-domain such as `wordduel.cypherai.tech` (the domain must be on the same Cloudflare account). Cloudflare creates the DNS record and certificate for you. Prefer a sub-domain: it keeps your main site and the game separate. Keep the workers.dev address too if you like.

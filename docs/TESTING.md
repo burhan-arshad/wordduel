@@ -80,5 +80,7 @@ So the tests prove the logic. They do **not** prove Cloudflare-specific configur
 ## Update: YouTube diagnostics and embeddable-only search
 YouTube check (disables blocked videos) and the embeddable-only search are tested against stand-ins for the YouTube APIs; the sandbox cannot reach YouTube, so neither was run against the real service.
 
-## Update: MP3 upload (R2)
-63 of 63 unit/integration and 21 of 21 browser checks pass. Upload is tested against an in-memory stand-in for R2: validation (rights box, real MP3 header, size, category, sign-in), full and Range responses (206, open-ended, suffix, 416), file removal with the track, and the "R2 not configured" message; the browser test uploads through the real form. **Not tested against real R2 or real audio decoding**: please upload one real MP3 after deploying and play it on two devices.
+## Update: R2 / MP3 upload removed, inline chat
+The R2 bucket and MP3 upload were removed (music is YouTube-only). Chat is now a box in the bottom bar. Result of the last run: 63 of 63 unit/integration and 21 of 21 browser checks pass. Not tested: real Cloudflare, real YouTube, real phones.
+## Update: seek / skip inside a song
+(at that time) 65 of 65 unit/integration and 21 of 21 browser checks pass. Covered: server-side seek and +/-10 s skip (clamping, paused stays paused, bad input refused), both players receiving the new position, and the slider and buttons moving a stand-in YouTube player on both devices. Not tested: dragging the slider on a real phone, or seeking in a real MP3/YouTube stream.

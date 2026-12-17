@@ -374,3 +374,39 @@ test('room codes are 6 unambiguous characters and look random', () => {
   assert.equal(codes.size, 2000);
   for (const c of codes) assert.match(c, /^[A-HJKMNP-Z2-9]{6}$/);
 });
+
+test('shared music: seek and skip move the position for both players, keep play/pause state, clamp, and reject bad input', () => {
+  const s = playing();
+  const tracks = [1, 2].map((i) => ({ id: `t${i}`, title: `T${i}`, category: 'Instrumental', url: `/m/${i}.wav` }));
+  assert.equal(E.applyMusic(s, { action: 'seek', toMs: 5000 }, tracks, 1000).ok, false, 'nothing is playing yet');
+  assert.ok(E.applyMusic(s, { action: 'select', trackId: 't1' }, tracks, 1000).ok);
+  // playing: position keeps advancing from the new point
+  assert.ok(E.applyMusic(s, { action: 'seek', toMs: 60_000 }, tracks, 2000).ok);
+  assert.equal(E.musicPosition(s.music, 5000), 63_000);
+  assert.equal(s.music.playing, true);
+  // skip is relative to the server's current position
+  assert.ok(E.applyMusic(s, { action: 'skip', deltaMs: 10_000 }, tracks, 5000).ok);
+  assert.equal(E.musicPosition(s.music, 5000), 73_000);
+  assert.ok(E.applyMusic(s, { action: 'skip', deltaMs: -10_000 }, tracks, 5000).ok);
+  assert.equal(E.musicPosition(s.music, 5000), 63_000);
+  // paused stays paused
+  E.applyMusic(s, { action: 'pause' }, tracks, 6000);
+  assert.ok(E.applyMusic(s, { action: 'skip', deltaMs: 10_000 }, tracks, 9000).ok);
+  assert.equal(s.music.playing, false);
+  assert.equal(E.musicPosition(s.music, 99_000), 74_000);
+  // clamps: cannot go below zero, skip size is limited, seek is capped
+  E.applyMusic(s, { action: 'seek', toMs: 3000 }, tracks, 10_000);
+  E.applyMusic(s, { action: 'skip', deltaMs: -60_000 }, tracks, 10_000);
+  assert.equal(s.music.offsetMs, 0);
+  E.applyMusic(s, { action: 'skip', deltaMs: 9_999_999 }, tracks, 10_000);
+  assert.equal(s.music.offsetMs, 60_000);
+  E.applyMusic(s, { action: 'seek', toMs: -5 }, tracks, 10_000);
+  assert.equal(s.music.offsetMs, 0);
+  E.applyMusic(s, { action: 'seek', toMs: 1e15 }, tracks, 10_000);
+  assert.equal(s.music.offsetMs, 6 * 3600 * 1000);
+  // bad input
+  for (const bad of ['x', NaN, Infinity, null, undefined, {}]) {
+    assert.equal(E.applyMusic(s, { action: 'seek', toMs: bad }, tracks, 11_000).ok, false);
+    assert.equal(E.applyMusic(s, { action: 'skip', deltaMs: bad }, tracks, 11_000).ok, false);
+  }
+});

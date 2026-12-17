@@ -46,9 +46,6 @@ npx wrangler dev
 ```
 Open http://localhost:8787 in two different browser profiles (or one normal + one private window): they are two guests. Open http://localhost:8787/admin/ for the dashboard.
 
-## 8. Optional: R2 for music
-Not needed. The bundled tracks are static files in `public/music/`. To use R2 for a larger library: `npx wrangler r2 bucket create wordduel-music`, uncomment the `r2_buckets` block in `wrangler.jsonc`, and add a Worker route that streams objects (not included, to stay within "no unnecessary features"). Public `https://` links can also be added as tracks in the admin panel.
-
 ## 9. Regenerating the bundled music
 `npm run music:generate` re-creates the three original synthesized loops (they contain no third-party copyright).
 

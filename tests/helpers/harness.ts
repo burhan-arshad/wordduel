@@ -120,28 +120,6 @@ class Hub {
 export interface TestEnv { ip: string; DB: any; GAME_ROOM: any; ASSETS: any; ADMIN_USERNAME: string; ADMIN_PASSWORD: string; SESSION_SECRET: string; hub: Hub; rooms: Map<string, GameRoom>; storages: Map<string, Map<string, unknown>>; alarms: Map<string, number | null> }
 
 let ipCounter = 1;
-/** Minimal in-memory stand-in for an R2 bucket (put/head/get with range/delete). */
-export class FakeR2 {
-  objects = new Map<string, { bytes: Uint8Array; httpMetadata?: unknown }>();
-  async put(key: string, value: ReadableStream | ArrayBuffer | Uint8Array | string, opts?: { httpMetadata?: unknown }) {
-    let bytes: Uint8Array;
-    if (typeof value === 'string') bytes = new TextEncoder().encode(value);
-    else if (value instanceof Uint8Array) bytes = value;
-    else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
-    else bytes = new Uint8Array(await new Response(value as ReadableStream).arrayBuffer());
-    this.objects.set(key, { bytes, httpMetadata: opts?.httpMetadata });
-    return { key, size: bytes.length };
-  }
-  async head(key: string) { const o = this.objects.get(key); return o ? { key, size: o.bytes.length } : null; }
-  async get(key: string, opts?: { range?: { offset: number; length: number } }) {
-    const o = this.objects.get(key);
-    if (!o) return null;
-    const part = opts?.range ? o.bytes.slice(opts.range.offset, opts.range.offset + opts.range.length) : o.bytes;
-    return { key, size: o.bytes.length, body: new Response(part).body! };
-  }
-  async delete(key: string) { this.objects.delete(key); }
-}
-
 export function createEnv(overrides: Partial<TestEnv> = {}): TestEnv {
   const hub = new Hub();
   const rooms = new Map<string, GameRoom>();
@@ -150,7 +128,6 @@ export function createEnv(overrides: Partial<TestEnv> = {}): TestEnv {
   const socketsById = new Map<string, FakeSocket[]>(); // hibernated sockets survive a Durable Object restart
   const env: any = {
     DB: createDb(),
-    MUSIC: new FakeR2(),
     ASSETS: { fetch: async () => new Response('asset') },
     ADMIN_USERNAME: 'admin',
     ADMIN_PASSWORD: 'correct horse battery',

@@ -905,76 +905,16 @@ test('music: YouTube check disables blocked videos; embeddable-only search works
   } finally { globalThis.fetch = realFetch; }
 });
 
-// ------------------------------------------------------------------ MP3 upload to R2
-function mp3Bytes(n = 4000): Uint8Array {
-  const b = new Uint8Array(n);
-  b.set([0x49, 0x44, 0x33, 0x03, 0x00]); // "ID3" header
-  for (let i = 5; i < n; i++) b[i] = i % 251;
-  return b;
-}
-async function upload(env: any, login: Record<string, string>, opts: { bytes?: Uint8Array; name?: string; rights?: string | null; title?: string; categoryId?: string; auth?: boolean }) {
-  const fd = new FormData();
-  fd.append('file', new File([opts.bytes ?? mp3Bytes()], opts.name ?? 'My Song_Live.mp3', { type: 'audio/mpeg' }));
-  if (opts.title !== undefined) fd.append('title', opts.title);
-  fd.append('categoryId', opts.categoryId ?? '');
-  if (opts.rights !== null) fd.append('rights', opts.rights ?? 'yes');
-  const headers: Record<string, string> = { 'cf-connecting-ip': env.ip, ...(opts.auth === false ? { 'X-WordDuel-Admin': '1' } : login) };
-  delete headers['Content-Type'];
-  const res = await worker.fetch(new Request('https://wordduel.test/api/admin/music/upload', { method: 'POST', body: fd, headers }), env as any);
-  const text = await res.text();
-  let data: any = text; try { data = JSON.parse(text); } catch { /* keep text */ }
-  return { status: res.status, data };
-}
-
-test('music upload: MP3 is stored in R2, listed, streamed with Range support, validated, and removed with the track', async () => {
+test('shared music over the socket: either player can seek / skip and both receive the new position', async () => {
   const env = createEnv();
-  const login = await adminLogin(env);
-  const categoryId = (await api(env, 'GET', '/api/admin/music', undefined, login)).data.categories[0].id;
-  // not signed in
-  assert.equal((await upload(env, login, { categoryId, auth: false })).status, 401);
-  // validation
-  assert.equal((await upload(env, login, { categoryId, rights: null })).data.code, 'rights_required');
-  assert.equal((await upload(env, login, { categoryId, bytes: new TextEncoder().encode('<html>not audio</html>'), name: 'x.mp3' })).data.code, 'not_mp3');
-  assert.equal((await upload(env, login, { categoryId: 'nope' })).data.code, 'invalid_category');
-  assert.equal((await upload(env, login, { categoryId, bytes: new Uint8Array(15 * 1024 * 1024 + 1).fill(0xff) })).status, 413);
-  // success
-  const bytes = mp3Bytes(5000);
-  const ok = await upload(env, login, { categoryId, bytes, title: '', name: 'Tum_Hi_Ho.mp3' });
-  assert.equal(ok.status, 200, JSON.stringify(ok.data));
-  assert.equal(ok.data.title, 'Tum Hi Ho', 'title comes from the file name');
-  const listed = (await api(env, 'GET', '/api/music')).data.tracks.find((t: any) => t.id === ok.data.id);
-  assert.equal(listed.url, `/api/media/${ok.data.id}.mp3`);
-  // full download
-  const full = await worker.fetch(new Request(`https://wordduel.test${listed.url}`), env as any);
-  assert.equal(full.status, 200);
-  assert.equal(full.headers.get('content-type'), 'audio/mpeg');
-  assert.equal(full.headers.get('accept-ranges'), 'bytes');
-  assert.deepEqual(new Uint8Array(await full.arrayBuffer()), bytes);
-  // range
-  const part = await worker.fetch(new Request(`https://wordduel.test${listed.url}`, { headers: { Range: 'bytes=100-199' } }), env as any);
-  assert.equal(part.status, 206);
-  assert.equal(part.headers.get('content-range'), 'bytes 100-199/5000');
-  assert.deepEqual(new Uint8Array(await part.arrayBuffer()), bytes.slice(100, 200));
-  const open = await worker.fetch(new Request(`https://wordduel.test${listed.url}`, { headers: { Range: 'bytes=4900-' } }), env as any);
-  assert.equal(open.headers.get('content-range'), 'bytes 4900-4999/5000');
-  const suffix = await worker.fetch(new Request(`https://wordduel.test${listed.url}`, { headers: { Range: 'bytes=-50' } }), env as any);
-  assert.equal(suffix.headers.get('content-range'), 'bytes 4950-4999/5000');
-  assert.equal((await worker.fetch(new Request(`https://wordduel.test${listed.url}`, { headers: { Range: 'bytes=9000-9100' } }), env as any)).status, 416);
-  assert.equal((await worker.fetch(new Request(`https://wordduel.test${listed.url}`, { method: 'HEAD' }), env as any)).headers.get('content-length'), '5000');
-  // unknown / malformed ids
-  assert.equal((await worker.fetch(new Request('https://wordduel.test/api/media/trk_00000000.mp3'), env as any)).status, 404);
-  assert.equal((await worker.fetch(new Request('https://wordduel.test/api/media/..%2Fsecret.mp3'), env as any)).status, 404);
-  // deleting the track deletes the file
-  assert.equal(env.MUSIC.objects.size, 1);
-  assert.equal((await api(env, 'DELETE', `/api/admin/music/${ok.data.id}`, undefined, login)).status, 200);
-  assert.equal(env.MUSIC.objects.size, 0);
-});
-
-test('music upload: clear message when the R2 bucket is not configured', async () => {
-  const env = createEnv({ MUSIC: undefined } as any);
-  const login = await adminLogin(env);
-  const categoryId = (await api(env, 'GET', '/api/admin/music', undefined, login)).data.categories[0].id;
-  const r = await upload(env, login, { categoryId });
-  assert.equal(r.status, 503);
-  assert.equal(r.data.code, 'r2_not_configured');
+  const { p1, p2 } = await startRoom(env);
+  const t = (await api(env, 'GET', '/api/music')).data.tracks[0];
+  await p1.send({ t: 'music', action: 'select', trackId: t.id });
+  await p2.send({ t: 'music', action: 'seek', toMs: 42_000 });
+  for (const p of [p1, p2]) assert.ok(Math.abs(p.state().music.positionMs - 42_000) < 2000, 'both see about 0:42');
+  await p1.send({ t: 'music', action: 'skip', deltaMs: -10_000 });
+  for (const p of [p1, p2]) assert.ok(Math.abs(p.state().music.positionMs - 32_000) < 2000);
+  p1.clear();
+  await p1.send({ t: 'music', action: 'seek', toMs: 'abc' });
+  assert.ok(p1.msgs.some((m: any) => m.t === 'error'), 'invalid seek is refused');
 });

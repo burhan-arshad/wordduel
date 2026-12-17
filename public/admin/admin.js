@@ -255,37 +255,6 @@ const VIEWS = {
           h('h2', {}, 'Add from YouTube'),
           h('p', { class: 'sub' }, 'Paste links, pick a category, done. Nothing is downloaded or uploaded: players stream each video from YouTube through its official embedded player, and the title is fetched automatically. Videos whose owner disabled embedding will be skipped by the game automatically.'),
           links, ytCat, ytBtn, ytOut),
-        (() => {
-          const file = h('input', { type: 'file', accept: 'audio/mpeg,.mp3' });
-          const title = h('input', { type: 'text', placeholder: 'Title (optional, taken from the file name)', maxlength: 80 });
-          const cSel = h('select', {}, ...cats.map((c) => h('option', { value: c.id }, c.name)));
-          const note = h('input', { type: 'text', placeholder: 'Licence note (optional), e.g. "bought on iTunes"', maxlength: 120 });
-          const rights = h('input', { type: 'checkbox', id: 'rights' });
-          const out = h('div', { class: 'sub', role: 'status' });
-          const btn = h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Upload MP3');
-          return h('form', { class: 'card stack', onsubmit: async (e) => {
-            e.preventDefault();
-            const f = file.files[0];
-            if (!f) { out.textContent = 'Choose an MP3 file first.'; return; }
-            if (f.size > 15 * 1024 * 1024) { out.textContent = 'File is over 15 MB. Re-export it at 64 kbps first.'; return; }
-            if (!rights.checked) { out.textContent = 'Please confirm you own this file or are licensed to use it.'; return; }
-            const fd = new FormData();
-            fd.append('file', f); fd.append('title', title.value); fd.append('categoryId', cSel.value); fd.append('license', note.value); fd.append('rights', 'yes');
-            btn.disabled = true; out.textContent = `Uploading ${(f.size / 1048576).toFixed(1)} MB...`;
-            try {
-              const res = await fetch('/api/admin/music/upload', { method: 'POST', credentials: 'same-origin', headers: { 'X-WordDuel-Admin': '1' }, body: fd });
-              const x = await res.json().catch(() => ({}));
-              if (!res.ok) { out.textContent = x.message || `Upload failed (${res.status}).`; toast(out.textContent, 'err'); }
-              else { out.textContent = `Uploaded: ${x.title}`; toast('Uploaded', 'good'); file.value = ''; title.value = ''; setTimeout(load, 800); }
-            } catch { out.textContent = 'Network error during upload.'; }
-            btn.disabled = false;
-          } },
-            h('h2', {}, 'Upload an MP3'),
-            h('p', { class: 'sub' }, 'For songs you own or are licensed to use. The file is stored in your Cloudflare R2 bucket and plays from there for both players. No redeploy needed. Max 15 MB; 64 kbps (about 2 MB for 4 minutes) is plenty.'),
-            file, title, cSel, note,
-            h('label', { class: 'row', style: 'gap:8px;justify-content:flex-start' }, rights, 'I own this file or am licensed to use it'),
-            btn, out);
-        })(),
         h('div', { class: 'card stack' },
           h('h2', {}, 'Check YouTube tracks'),
           h('p', { class: 'sub' }, 'Asks YouTube which saved videos can still be embedded and disables the ones that cannot (owner blocked embedding, removed, private).'),
@@ -318,7 +287,7 @@ const VIEWS = {
             h('p', { class: 'sub' }, 'Search by song name. Only videos that YouTube allows to be embedded are listed, so they will play in the game.'),
             q, cSel, h('button', { class: 'btn primary', type: 'submit' }, icon('search'), 'Search'), out);
         })(),
-        h('div', { class: 'note' }, 'For your own files: only add public-domain, royalty-free, properly licensed or user-authorized music. Upload files into public/music/ and deploy, or link an https:// file you are licensed to use.'),
+        h('div', { class: 'note' }, 'For your own files: only add public-domain, royalty-free, properly licensed or user-authorized music.'),
         h('div', { class: 'card stack' }, h('h2', {}, 'Tracks'),
           table([['Title', (t) => t.title], ['Category', (t) => t.category], ['Source', (t) => t.url], ['Licence', (t) => t.license], ['Enabled', (t) => tag(t.enabled ? 'on' : 'closed')],
             ['', (t) => h('span', { class: 'row' },

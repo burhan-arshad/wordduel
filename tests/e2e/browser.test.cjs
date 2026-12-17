@@ -215,30 +215,32 @@ async function noHScroll(page, label) {
       await A.setViewportSize({ width: 393, height: 727 });
     });
 
-    await step('live chat: instant delivery, unread badge, timestamps, rejects empty messages', async () => {
-      await A.getByRole('button', { name: /Chat/ }).click();
+    await step('live chat: always-visible box, instant delivery as pop-up bubbles, history, rejects empty messages', async () => {
+      assert.equal(await A.getByRole('button', { name: 'Chat history' }).count(), 1);
+      await A.fill('input[aria-label="Chat message"]', '   ');
+      await A.keyboard.press('Enter'); // empty / blank is ignored
       await A.fill('input[aria-label="Chat message"]', 'hello Bob <b>x</b>');
       await A.keyboard.press('Enter');
-      await B.locator('#dock .badge').waitFor();
-      assert.equal(await B.locator('#dock .badge').innerText(), '1');
-      await B.getByRole('button', { name: /Chat/ }).click();
-      const msg = B.locator('.msg', { hasText: 'hello Bob' });
+      assert.equal(await A.inputValue('input[aria-label="Chat message"]'), '', 'box clears after sending');
+      const msg = B.locator('.bubble', { hasText: 'hello Bob' });
       await msg.waitFor();
-      assert.equal(await msg.locator('b').count(), 0, 'markup is rendered as text, not HTML');
-      assert.match(await msg.locator('.by').innerText(), /Alice/);
+      assert.equal(await msg.locator('b').count(), 1, 'only the name is bold; markup in the message is rendered as text, not HTML');
+      assert.match(await msg.innerText(), /Alice/);
       await B.fill('input[aria-label="Chat message"]', 'hi Alice!');
       await B.keyboard.press('Enter');
-      await A.locator('.msg.me, .msg', { hasText: 'hi Alice!' }).waitFor();
+      await A.locator('.bubble', { hasText: 'hi Alice!' }).waitFor();
       await shot(B, '08-chat');
-      await A.getByRole('button', { name: 'Close' }).click();
+      await B.getByRole('button', { name: 'Chat history' }).click();
+      await B.locator('.msg', { hasText: 'hello Bob' }).waitFor();
+      assert.match(await B.locator('.msg', { hasText: 'hello Bob' }).locator('.by').innerText(), /Alice/);
       await B.getByRole('button', { name: 'Close' }).click();
     });
 
     await step('shared music: A picks a track, B gets the same one; pause/play/next are mirrored; per-user volume', async () => {
-      await A.getByRole('button', { name: /Music/ }).first().click();
+      await A.getByRole('button', { name: /Music/ }).click();
       await A.locator('.track', { hasText: 'Night Pulse' }).click();
       await A.locator('.player .title', { hasText: 'Night Pulse' }).waitFor();
-      await B.getByRole('button', { name: /Music/ }).first().click();
+      await B.getByRole('button', { name: /Music/ }).click();
       await B.locator('.player .title', { hasText: 'Night Pulse' }).waitFor();
       assert.match(await B.locator('.player .sub').first().innerText(), /Instrumental/);
       await shot(B, '09-music');
@@ -246,8 +248,8 @@ async function noHScroll(page, label) {
       await A.locator('.player .title', { hasText: 'Sunrise Keys' }).waitFor();
       await A.getByRole('button', { name: 'Pause' }).click();
       await B.getByRole('button', { name: 'Play', exact: true }).waitFor();
-      await A.locator('input[type=range]').fill('20');
-      assert.equal(await B.locator('input[type=range]').inputValue(), '60', "A's volume does not change B's");
+      await A.locator('input[aria-label="My volume"]').fill('20');
+      assert.equal(await B.locator('input[aria-label="My volume"]').inputValue(), '60', "A's volume does not change B's");
       await A.getByRole('button', { name: 'Close' }).click();
       await B.getByRole('button', { name: 'Close' }).click();
     });
@@ -259,17 +261,27 @@ async function noHScroll(page, label) {
         loadVideoById(o){this.videoId=o.videoId;this.t=o.startSeconds||0;this.state=1;}
         cueVideoById(o){this.videoId=o.videoId;this.t=o.startSeconds||0;this.state=5;}
         playVideo(){this.state=1;this.ev.onStateChange({data:1});} pauseVideo(){this.state=2;}
-        seekTo(t){this.t=t;} getCurrentTime(){return this.t;} getPlayerState(){return this.state;} setVolume(v){this.vol=v;}}};
+        seekTo(t){this.t=t;} getCurrentTime(){return this.t;} getDuration(){return 200;} getPlayerState(){return this.state;} setVolume(v){this.vol=v;}}};
         setTimeout(()=>window.onYouTubeIframeAPIReady&&window.onYouTubeIframeAPIReady(),10);`;
       for (const P of [A, B]) await P.context().route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE }));
-      await A.getByRole('button', { name: /Music/ }).first().click();
+      await A.getByRole('button', { name: /Music/ }).click();
       await A.locator('.track', { hasText: 'YouTube dQw4w9WgXcQ' }).click();
-      await B.getByRole('button', { name: /Music/ }).first().click();
+      await B.getByRole('button', { name: /Music/ }).click();
       // default: audio only - no video is shown, but the song plays on both devices
       for (const P of [A, B]) await P.waitForFunction(() => window.__yt && window.__yt.videoId === 'dQw4w9WgXcQ' && window.__yt.state === 1);
       for (const P of [A, B]) await P.waitForFunction(() => document.getElementById('ytbox').classList.contains('tiny'));
       assert.equal(await A.locator('.ytslot').count(), 0, 'no video in the panel by default');
       await shot(A, '16-youtube-audio-only');
+      // song position: +10s / -10s buttons and the slider move BOTH players
+      await A.waitForFunction(() => document.querySelector('[data-seek]') && document.querySelector('[data-seek]').max === '200');
+      await A.getByRole('button', { name: 'Forward 10 seconds' }).click();
+      for (const P of [A, B]) await P.waitForFunction(() => window.__yt.t >= 9);
+      await B.getByRole('button', { name: 'Back 10 seconds' }).click();
+      for (const P of [A, B]) await P.waitForFunction(() => window.__yt.t < 5);
+      await A.waitForFunction(() => document.querySelector('[data-seek]').max === '200' && !document.querySelector('[data-seek]').disabled);
+      await A.locator('[data-seek]').fill('120');
+      for (const P of [A, B]) await P.waitForFunction(() => window.__yt.t >= 119 && window.__yt.t < 130);
+      await shot(A, '16b-seek');
       await A.getByLabel('Audio only (hide video)').uncheck();
       await B.getByLabel('Audio only (hide video)').uncheck();
       await A.locator('.ytslot').waitFor();
@@ -289,7 +301,7 @@ async function noHScroll(page, label) {
       // B's player reports "embedding disabled": B asks the server to move on, both devices skip.
       await B.evaluate(() => window.__yt.ev.onError({ data: 150 }));
       await B.locator('text=does not allow embedding (error 150)').waitFor();
-      await A.getByRole('button', { name: /Music/ }).first().click();
+      await A.getByRole('button', { name: /Music/ }).click();
       await A.waitForFunction(() => document.querySelector('.player .title') && !/YouTube dQw4w9WgXcQ/.test(document.querySelector('.player .title').textContent));
       await A.getByRole('button', { name: 'Close' }).click();
       await B.getByRole('button', { name: 'Close' }).click();
@@ -302,7 +314,7 @@ async function noHScroll(page, label) {
       assert.equal(await A.evaluate(() => localStorage.getItem('wd_token')), before);
       assert.equal(await A.locator('.hintline', { hasText: 'JOYFUL' }).count(), 1);
       assert.equal(await A.locator('#theirTiles .tile.open').count(), 2, 'revealed letters survived');
-      await A.getByRole('button', { name: /Chat/ }).click();
+      await A.getByRole('button', { name: 'Chat history' }).click();
       await A.locator('.msg', { hasText: 'hello Bob' }).waitFor();
       await A.getByRole('button', { name: 'Close' }).click();
     });
@@ -429,22 +441,7 @@ async function noHScroll(page, label) {
       D.on('dialog', (d) => d.accept());
       await D.locator('tbody tr', { hasText: 'Alice' }).getByRole('button', { name: 'Close' }).first().click();
       await A.locator('h2', { hasText: 'This room was closed' }).waitFor({ timeout: 8000 });
-      // MP3 upload through the real admin form
       await D.getByRole('tab', { name: 'Music' }).click();
-      const mp3 = Buffer.alloc(6000, 7); mp3.write('ID3', 0, 'latin1');
-      await D.locator('input[type=file]').setInputFiles({ name: 'My_Licensed_Song.mp3', mimeType: 'audio/mpeg', buffer: mp3 });
-      await D.getByRole('button', { name: 'Upload MP3' }).click();
-      await D.locator('text=Please confirm you own this file').waitFor();
-      await D.locator('#rights').check();
-      await D.getByRole('button', { name: 'Upload MP3' }).click();
-      await D.locator('text=Uploaded: My Licensed Song').waitFor();
-      await shot(D, '17-admin-upload');
-      const tracks = await (await fetch(`${BASE}/api/music`)).json();
-      const up = tracks.tracks.find((t) => t.title === 'My Licensed Song');
-      assert.ok(up && up.url.startsWith('/api/media/trk_'), 'uploaded track is listed');
-      const rr = await fetch(`${BASE}${up.url}`, { headers: { Range: 'bytes=0-9' } });
-      assert.equal(rr.status, 206);
-      assert.equal((await rr.arrayBuffer()).byteLength, 10);
       await noHScroll(D, 'admin music');
       await noHScroll(D, 'admin');
       await D.context().close();

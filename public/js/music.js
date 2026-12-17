@@ -93,6 +93,15 @@ export const music = {
   },
   setAudioOnly(on) { this.audioOnly = on; ls.set('wd_yt_audio', on ? '1' : '0'); layout(); },
   setMini(on) { this.miniOn = on; ls.set('wd_yt_mini', on ? '1' : '0'); layout(); },
+  /** Current playback position and track length in seconds, as heard on this device (0 when unknown). */
+  position() {
+    if (this.engine === 'yt') return ytReady && yt && yt.getCurrentTime ? Number(yt.getCurrentTime()) || 0 : 0;
+    return this.engine === 'audio' ? a.currentTime || 0 : 0;
+  },
+  duration() {
+    if (this.engine === 'yt') return ytReady && yt && yt.getDuration ? Number(yt.getDuration()) || 0 : 0;
+    return this.engine === 'audio' && Number.isFinite(a.duration) ? a.duration : 0;
+  },
   place(slotEl) { this.slot = slotEl || null; layout(); },
 
   sync(m, clockOffset, serverNow, enabled) {

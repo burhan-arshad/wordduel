@@ -5,14 +5,12 @@ import { loadSettings, saveSettings } from '../database/settings';
 import { validateSettingsPatch } from '../game/settings';
 import { listActiveRooms, setRoomStatus } from '../database/rooms';
 import { doCall } from '../api/public';
-import { MEDIA_ID, mediaKey, mediaUrl } from '../api/media';
 import { normalizeRoomCode, parseYouTubeId, youTubeUrl } from '../utils/validate';
 
 const COOKIE = 'wd_admin';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const MAX_FAILS = 5;
 const MIN_ADMIN_PASSWORD = 8;
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 
 interface AdminSession { uid: number; u: string; exp: number }
@@ -239,36 +237,6 @@ export async function handleAdmin(req: Request, env: Env, url: URL): Promise<Res
     const categories = await env.DB.prepare('SELECT * FROM music_categories ORDER BY sort_order, name').all();
     return json({ ok: true, tracks: tracks.results, categories: categories.results });
   }
-  if (path === '/music/upload' && method === 'POST') {
-    // Upload an MP3 you own or are licensed to use. It is stored in R2 and streamed from there, no redeploy needed.
-    if (!env.MUSIC) return apiError(503, 'r2_not_configured', 'File storage is not set up. Create the R2 bucket and binding first (see docs/DEPLOYMENT.md, "Uploading MP3 files").');
-    const declared = Number(req.headers.get('Content-Length') ?? 0);
-    if (declared > MAX_UPLOAD_BYTES + 64 * 1024) return apiError(413, 'too_large', `File is too large (max ${MAX_UPLOAD_BYTES / 1024 / 1024} MB). Re-export it at a lower bitrate, e.g. 64 kbps.`);
-    let form: FormData;
-    try { form = await req.formData(); } catch { return apiError(400, 'bad_request', 'Upload could not be read.'); }
-    const file = form.get('file');
-    if (!(file instanceof File)) return apiError(400, 'no_file', 'Choose an MP3 file.');
-    if (file.size === 0) return apiError(400, 'empty_file', 'The file is empty.');
-    if (file.size > MAX_UPLOAD_BYTES) return apiError(413, 'too_large', `File is too large (max ${MAX_UPLOAD_BYTES / 1024 / 1024} MB). Re-export it at a lower bitrate, e.g. 64 kbps.`);
-    if (form.get('rights') !== 'yes') return apiError(400, 'rights_required', 'Confirm that you own this file or are licensed to use it.');
-    const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-    const isMp3 = (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0); // "ID3" tag or MPEG frame sync
-    if (!isMp3) return apiError(400, 'not_mp3', 'This does not look like an MP3 file. Only .mp3 is accepted.');
-    const categoryId = typeof form.get('categoryId') === 'string' ? (form.get('categoryId') as string) : '';
-    if (!(await env.DB.prepare('SELECT id FROM music_categories WHERE id = ?1').bind(categoryId).first())) return apiError(400, 'invalid_category', 'Choose a category.');
-    const rawTitle = typeof form.get('title') === 'string' ? (form.get('title') as string).trim() : '';
-    const title = (rawTitle || file.name.replace(/\.mp3$/i, '').replace(/[_]+/g, ' ')).trim().slice(0, 80);
-    if (!title) return apiError(400, 'invalid_title', 'Title is required (max 80 characters).');
-    const note = typeof form.get('license') === 'string' ? (form.get('license') as string).trim().slice(0, 120) : '';
-    const id = `trk_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
-    await env.MUSIC.put(mediaKey(id), file.stream(), { httpMetadata: { contentType: 'audio/mpeg' } });
-    await env.DB
-      .prepare('INSERT INTO music_tracks (id, title, category_id, url, license, enabled, sort_order, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 1, 100, ?6)')
-      .bind(id, title, categoryId, mediaUrl(id), `Uploaded by admin, who confirms the rights${note ? ': ' + note : ''}`, Date.now())
-      .run();
-    await log(env, session, 'music.upload', { id, title, bytes: file.size });
-    return json({ ok: true, id, title, bytes: file.size });
-  }
   if (path === '/music/youtube/check' && method === 'POST') {
     // Asks YouTube whether each saved YouTube track may still be embedded; disables the ones that may not.
     const { results } = await env.DB.prepare("SELECT id, title, url, enabled FROM music_tracks WHERE url LIKE 'https://www.youtube.com/watch?v=%'").all<{ id: string; title: string; url: string; enabled: number }>();
@@ -406,7 +374,6 @@ export async function handleAdmin(req: Request, env: Env, url: URL): Promise<Res
     if (method === 'DELETE') {
       const r = await env.DB.prepare('DELETE FROM music_tracks WHERE id = ?1').bind(id).run();
       if (!r.meta.changes) return apiError(404, 'not_found', 'Track not found.');
-      if (env.MUSIC && MEDIA_ID.test(id)) { try { await env.MUSIC.delete(mediaKey(id)); } catch { /* object already gone */ } }
       await log(env, session, 'music.remove', { id });
       return json({ ok: true });
     }

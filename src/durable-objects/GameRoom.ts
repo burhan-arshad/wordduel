@@ -289,6 +289,8 @@ export class GameRoom {
         const cmd: E.MusicCommand =
           msg.action === 'select' ? { action: 'select', trackId: msg.trackId }
           : msg.action === 'ended' ? { action: 'ended', trackId: msg.trackId }
+          : msg.action === 'seek' ? { action: 'seek', toMs: msg.toMs }
+          : msg.action === 'skip' ? { action: 'skip', deltaMs: msg.deltaMs }
           : msg.action === 'play' || msg.action === 'pause' || msg.action === 'next' || msg.action === 'prev' ? { action: msg.action }
           : ({ action: 'bad' } as unknown as E.MusicCommand);
         const res = E.applyMusic(s, cmd, tracks, now);

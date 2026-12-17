@@ -404,6 +404,9 @@ export interface TrackRef {
   url: string;
 }
 
+const MAX_TRACK_MS = 6 * 3600 * 1000; // sanity cap; clients clamp to the real duration
+const MAX_SKIP_MS = 60_000;
+
 export function musicPosition(m: MusicState, now: number): number {
   return m.playing ? m.offsetMs + Math.max(0, now - m.serverTs) : m.offsetMs;
 }
@@ -411,6 +414,8 @@ export function musicPosition(m: MusicState, now: number): number {
 export type MusicCommand =
   | { action: 'play' | 'pause' | 'next' | 'prev' }
   | { action: 'select'; trackId: unknown }
+  | { action: 'seek'; toMs: unknown }
+  | { action: 'skip'; deltaMs: unknown }
   | { action: 'ended'; trackId: unknown };
 
 export function applyMusic(s: RoomState, cmd: MusicCommand, tracks: TrackRef[], now: number): Result<{ changed: boolean }> {
@@ -439,6 +444,15 @@ export function applyMusic(s: RoomState, cmd: MusicCommand, tracks: TrackRef[], 
       // Both players report the end of a track; only the first report advances.
       if (cmd.trackId !== m.trackId || !m.playing) return { ok: true, changed: false };
       setTrack(tracks[(idx + 1) % tracks.length]);
+      break;
+    }
+    case 'seek':
+    case 'skip': {
+      if (m.trackId === null || idx < 0) return fail('no_track', 'Nothing is playing.');
+      const v = cmd.action === 'seek' ? cmd.toMs : cmd.deltaMs;
+      if (typeof v !== 'number' || !Number.isFinite(v)) return fail('invalid_command', 'Invalid position.');
+      const pos = cmd.action === 'seek' ? v : musicPosition(m, now) + Math.max(-MAX_SKIP_MS, Math.min(MAX_SKIP_MS, v));
+      s.music = { trackId: m.trackId, playing: m.playing, offsetMs: Math.round(Math.max(0, Math.min(MAX_TRACK_MS, pos))), serverTs: now };
       break;
     }
     case 'play':

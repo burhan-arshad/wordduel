@@ -3,7 +3,6 @@ import { handleAdmin } from './admin';
 import { handlePublic, handleWebSocket } from './api/public';
 import { normalizeRoomCode } from './utils/validate';
 import { apiError } from './utils/http';
-import { serveMedia } from './api/media';
 
 export { GameRoom } from './durable-objects/GameRoom';
 
@@ -16,7 +15,6 @@ export default {
         const code = normalizeRoomCode(ws[1]);
         return code ? await handleWebSocket(request, env, code) : new Response('Bad room code', { status: 400 });
       }
-      if (url.pathname.startsWith('/api/media/')) return await serveMedia(request, env, url);
       if (url.pathname.startsWith('/api/admin/')) return await handleAdmin(request, env, url);
       if (url.pathname.startsWith('/api/')) {
         return (await handlePublic(request, env, url)) ?? apiError(404, 'not_found', 'Unknown endpoint.');

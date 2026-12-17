@@ -27,7 +27,7 @@ Changes apply to **new rooms**. A room copies the rules when it is created, so a
 ## Music and copyright
 Categories *Pakistani*, *Indian* and *Instrumental* exist. The only bundled tracks are three original synthesized instrumentals. **Pakistani and Indian categories ship empty on purpose** - no commercial songs are bundled. To add music you have the rights to: put the file in `public/music/`, redeploy, then Music -> Add a track with `/music/yourfile.mp3`, or paste an `https://` URL. A licence/permission note is required for every track and is kept in the activity log.
 
-## Music from YouTube (no files to download or upload)
+## Music from YouTube (no files needed)
 
 Admin -> Music -> **Add from YouTube**: paste one or many YouTube links (one per line, up to 15 at a time), choose a category (for example Pakistani or Indian) and press *Add YouTube tracks*. Titles are filled in automatically. Accepted links: `youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/shorts/...`, `youtube.com/embed/...`, `music.youtube.com/...`. Playlists and channels are not supported; paste the individual videos.
 
@@ -64,5 +64,5 @@ Downloading songs from YouTube breaks YouTube's terms of service and, for commer
 The Music panel shows a line "Player: ..." for YouTube tracks (starting, playing, paused, error N). If the browser needs a tap to allow sound, the video is shown automatically; tap it once. If the line says an error number, see the list above. Search results are double-checked with YouTube (embeddable, public, not age- or region-restricted) before they are listed.
 
 
-## Upload an MP3 (your own / licensed files)
-Admin -> Music -> **Upload an MP3**: choose the file, optionally set a title and category, tick the box saying you own the file or are licensed to use it, and press *Upload MP3*. It is stored in your R2 bucket and streams to both players; there is no redeploy. Only real MP3 files up to 15 MB are accepted. Removing the track in the Tracks list also deletes the file. Needs the R2 bucket from docs/DEPLOYMENT.md (step 3b); without it the form says storage is not set up.
+## Moving forward and back inside a song
+The Music panel has a position slider with the elapsed and total time, plus **-10 s** and **+10 s** buttons next to Play. Either player can use them; the song jumps to the same spot for both. Works for uploaded MP3s, the built-in tracks and YouTube tracks. (The slider needs the browser to know the song length, which can take a second after a track starts.)
