@@ -1,0 +1,894 @@
+// WordDuel client. All game rules live on the server; this file only sends intents and renders what the server says.
+// Secret words are never written to localStorage/sessionStorage. Only the guest token and room code are stored.
+import { h, icon, ls, toast, fmtTime } from './ui.js';
+import { avatar, AVATAR_NAMES } from './avatars.js';
+import { sfx, setSfxEnabled, isSfxMuted, setSfxMuted } from './sound.js';
+import { music, ytIdOf } from './music.js';
+
+const S = {
+  cfg: null,
+  token: ls.get('wd_token'),
+  code: ls.get('wd_room'),
+  ws: null, connected: false, intentional: false, retry: 0, retryTimer: null, pingTimer: null,
+  st: null, screen: null, update: null,
+  chat: [], unread: 0, panel: null,
+  clockOffset: 0,
+  pendingGuess: false, pendingTimer: null,
+  lastTurn: null, lastMatch: null,
+  acked: new Set(), responding: new Set(),
+  tracks: [],
+};
+window.__wd = S; // handy for debugging; contains no secrets beyond what the UI already shows
+
+const app = document.getElementById('app');
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- api helpers
+async function api(path, body) {
+  try {
+    const res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return await res.json();
+  } catch {
+    return { ok: false, code: 'network', message: 'Cannot reach the server. Check your connection.' };
+  }
+}
+
+async function loadConfig() {
+  const r = await api('/api/config');
+  if (r.ok) { S.cfg = r.settings; S.avatars = r.avatars; }
+  else { S.cfg = S.cfg || { minWordLength: 3, maxWordLength: 12, nicknameMinLength: 2, nicknameMaxLength: 16 }; S.avatars = S.avatars || AVATAR_NAMES; }
+}
+
+function show(name, el, update) {
+  S.screen = name;
+  S.update = update || null;
+  el.classList.add('screen');
+  app.replaceChildren(el);
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- navigation
+function logo(sub) {
+  return h('div', { class: 'logo' },
+    h('div', { class: 'tiles', 'aria-hidden': 'true' }, ...'WORD'.split('').map((c) => h('span', {}, c))),
+    h('div', { class: 'mark' }, 'WordDuel'),
+    h('div', { class: 'byline' }, 'by ', h('b', {}, 'Burhan')),
+    sub ? h('div', { class: 'tag' }, sub) : null);
+}
+
+function screenHome() {
+  closeAllOverlays();
+  const maint = S.cfg?.maintenanceMode;
+  const rejoin = S.code && S.token
+    ? h('button', { class: 'btn good block', onclick: () => resume() }, icon('log-in'), `Rejoin room ${S.code}`)
+    : null;
+  const el = h('div', {},
+    logo('Two players. Two secret words. One winner.'),
+    maint ? h('div', { class: 'note' }, 'WordDuel is in maintenance mode. New rooms are paused for a moment.') : null,
+    h('div', { class: 'stack' },
+      rejoin,
+      h('button', { class: 'btn primary block', disabled: maint, onclick: () => screenCreate() }, icon('plus'), 'Create room'),
+      h('button', { class: 'btn block', onclick: () => screenJoin() }, icon('log-in'), 'Join with a code'),
+      h('div', { class: 'row tri' },
+        h('button', { class: 'btn grow', onclick: () => screenLeaderboard() }, icon('trophy'), 'Leaderboard'),
+        h('button', { class: 'btn grow', onclick: () => screenAbout() }, icon('info'), 'About'),
+        h('button', { class: 'btn grow', onclick: () => screenCredits() }, icon('heart'), 'Credits'))),
+    h('div', { class: 'card' },
+      h('h2', {}, 'How it works'),
+      h('ol', { class: 'sub', style: 'margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px' },
+        h('li', {}, 'Create a room and send the link to a friend.'),
+        h('li', {}, 'Each of you secretly picks a word.'),
+        h('li', {}, 'Take turns guessing one letter of the other’s word.'),
+        h('li', {}, 'Stuck? Ask your opponent for a hint - they decide what to give you.'))),
+    h('button', { class: 'devcard', onclick: () => screenCredits() },
+      h('span', { class: 'devic' }, icon('heart')),
+      h('span', { class: 'devtx' }, h('span', { class: 'sub' }, 'Developed with passion by'), h('b', {}, 'Burhan')),
+      icon('external-link')),
+    h('footer', { class: 'credit' }, 'Free to play. No sign-up.'));
+  show('home', el);
+}
+
+function backBar(title, onBack) {
+  return h('div', { class: 'topbar' },
+    h('button', { class: 'btn ghost icon', 'aria-label': 'Back', onclick: onBack || screenHome }, icon('home')),
+    h('h2', {}, title));
+}
+
+function identityForm({ title, submitLabel, withCode, withCustomCode, prefillCode, onSubmit }) {
+  const cfg = S.cfg;
+  let chosen = ls.get('wd_avatar') || 'fox';
+  const nick = h('input', { type: 'text', id: 'nick', autocomplete: 'nickname', maxlength: cfg.nicknameMaxLength, placeholder: 'Your nickname', value: ls.get('wd_nick') || '' });
+  const code = withCode ? h('input', { type: 'text', id: 'code', class: 'code', maxlength: 10, placeholder: 'ABC234', autocapitalize: 'characters', autocomplete: 'off', value: prefillCode || '' }) : null;
+  const custom = withCustomCode ? h('input', { type: 'text', id: 'customcode', class: 'code', maxlength: 10, placeholder: 'Optional, e.g. FRIENDS', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' }) : null;
+  const err = h('div', { class: 'error', role: 'alert' });
+  const grid = h('div', { class: 'avatars', role: 'group', 'aria-label': 'Choose an avatar' });
+  const paint = () => [...grid.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.a === chosen)));
+  for (const a of S.avatars) grid.append(h('button', { type: 'button', 'data-a': a, 'aria-label': a, onclick: () => { chosen = a; paint(); } }, avatar(a, 48)));
+  paint();
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, submitLabel);
+  const form = h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    btn.disabled = true;
+    const r = await onSubmit({ nickname: nick.value, avatar: chosen, code: code?.value, customCode: custom?.value });
+    if (r && !r.ok) { err.textContent = r.message || 'Something went wrong.'; btn.disabled = false; }
+  } },
+    withCode ? h('label', { class: 'field' }, 'Room code', code) : null,
+    withCustomCode ? h('label', { class: 'field' }, 'Room code (optional)', custom, h('span', { class: 'sub' }, 'Pick your own 4-10 letters or numbers, or leave empty for a random code. Anyone who knows the code can join, so avoid easy guesses.')) : null,
+    h('label', { class: 'field' }, 'Nickname', nick),
+    h('div', { class: 'field' }, 'Avatar', grid),
+    err, btn,
+    h('div', { class: 'note' }, 'No account needed. Your guest identity is saved in this browser; if you clear site data it cannot be recovered.'));
+  return h('div', { class: 'stack' }, backBar(title), h('div', { class: 'card' }, form));
+}
+
+function screenCreate() {
+  show('create', identityForm({
+    title: 'Create room', submitLabel: 'Create room', withCustomCode: true,
+    onSubmit: async ({ nickname, avatar, customCode }) => {
+      const r = await api('/api/rooms', { nickname, avatar, token: S.token, customCode: (customCode || '').trim() });
+      if (!r.ok) return r;
+      rememberIdentity(r, nickname, avatar);
+      enterRoom(r.code);
+      return r;
+    },
+  }));
+}
+
+function screenJoin(prefill) {
+  show('join', identityForm({
+    title: 'Join room', submitLabel: 'Join room', withCode: true, prefillCode: prefill,
+    onSubmit: async ({ nickname, avatar, code }) => {
+      const r = await api('/api/rooms/join', { code, nickname, avatar, token: S.token });
+      if (!r.ok) return r;
+      rememberIdentity(r, nickname, avatar);
+      enterRoom(r.code);
+      return r;
+    },
+  }));
+}
+
+function rememberIdentity(r, nickname, avatar) {
+  if (r.token) { S.token = r.token; ls.set('wd_token', r.token); }
+  ls.set('wd_nick', nickname.trim());
+  ls.set('wd_avatar', avatar);
+}
+
+function screenLoading(text) {
+  show('loading', h('div', { class: 'center', style: 'margin:auto' }, h('div', { class: 'pulse bigic' }, icon('zap')), h('p', { class: 'sub' }, text)));
+}
+
+async function screenLeaderboard() {
+  const body = h('div', { class: 'stack' }, h('div', { class: 'sub center' }, 'Loading…'));
+  show('leaderboard', h('div', { class: 'stack' }, backBar('Leaderboard'), body));
+  const r = await api('/api/leaderboard');
+  if (S.screen !== 'leaderboard') return;
+  if (!r.ok) { body.replaceChildren(h('div', { class: 'error' }, r.message || 'Could not load.')); return; }
+  if (!r.enabled) { body.replaceChildren(h('div', { class: 'note' }, 'The leaderboard is turned off right now.')); return; }
+  const rows = r.rows.map((p, i) => h('tr', {},
+    h('td', { class: 'rank' }, p.best_attempts == null ? '-' : String(i + 1)),
+    h('td', {}, h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, avatar(p.avatar, 26), p.nickname)),
+    h('td', {}, String(p.played)), h('td', {}, String(p.wins)), h('td', {}, String(p.losses)),
+    h('td', {}, p.best_attempts ?? '-'), h('td', {}, p.avg_attempts ?? '-'), h('td', {}, `${p.win_pct}%`)));
+  body.replaceChildren(
+    r.rows.length
+      ? h('div', { class: 'tablewrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, ...['#', 'Player', 'Played', 'Wins', 'Losses', 'Best', 'Avg', 'Win %'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, ...rows)))
+      : h('div', { class: 'note' }, 'No finished matches yet. Be the first on the board!'),
+    h('div', { class: 'note' }, 'Ranked by fewest attempts in a won match; ties go to more wins, then the faster win. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'));
+}
+
+function screenAbout() {
+  show('about', h('div', { class: 'stack' }, backBar('About'),
+    h('div', { class: 'card stack' },
+      h('h2', {}, 'WordDuel'),
+      h('p', { class: 'sub' }, 'A free, real-time word guessing duel for two. Pick a secret word, guess your friend’s letter by letter, ask for hints, chat, and listen to the same music together.'),
+      h('p', { class: 'sub' }, 'Ranked by fewest attempts in a won match. No sign-up - just share a room link.')),
+    h('button', { class: 'btn block', onclick: () => screenCredits() }, icon('heart'), 'Credits')));
+}
+
+function screenCredits() {
+  show('credits', h('div', { class: 'stack' }, backBar('Credits'),
+    h('div', { class: 'card stack center creditcard' },
+      h('div', { class: 'devic big' }, icon('code')),
+      h('p', { class: 'sub' }, 'Developed with passion by'),
+      h('h2', { class: 'devname' }, 'Burhan'),
+      h('p', { class: 'quote' }, '“Great games bring people together, and great ideas turn moments into memories. Keep guessing, keep challenging, and never stop creating.”'),
+      h('a', { class: 'btn primary', href: 'https://burhan.cypherai.tech/', target: '_blank', rel: 'noopener noreferrer' }, icon('external-link'), 'Visit portfolio'),
+      h('p', { class: 'sub' }, 'burhan.cypherai.tech')),
+    h('div', { class: 'card stack' },
+      h('h2', {}, 'Built with'),
+      h('p', { class: 'sub' }, 'Cloudflare Workers, Durable Objects and D1. Vanilla JavaScript, no frameworks.'),
+      h('h2', {}, 'Music'),
+      h('p', { class: 'sub' }, 'Original instrumental loops generated for WordDuel.'),
+      h('h2', {}, 'Art'),
+      h('p', { class: 'sub' }, 'Avatars and icons are original SVG artwork made for this game.'))));
+}
+
+// ---------------------------------------------------------------- websocket
+function enterRoom(code) {
+  S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null;
+  S.acked.clear(); S.responding.clear();
+  screenLoading('Entering the room…');
+  connect(code);
+}
+
+async function resume() {
+  screenLoading('Reconnecting to your room…');
+  const info = await api(`/api/rooms/${S.code}`);
+  if (info.ok && info.exists) connect(S.code);
+  else leaveRoom('That room is no longer available.');
+}
+
+function connect(code) {
+  closeSocket(true);
+  S.code = code;
+  ls.set('wd_room', code);
+  S.intentional = false;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws/${code}`);
+  S.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token: S.token }));
+  ws.onmessage = (e) => {
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    onMessage(m);
+  };
+  ws.onclose = (ev) => {
+    if (S.ws !== ws) return;
+    S.ws = null;
+    setConnected(false);
+    if (S.intentional) return;
+    if (ev.code === 4410 && S.st?.closed) { ls.del('wd_room'); S.code = null; $('banner').hidden = true; return; } // stay on the "room closed" / result screen
+    if ([4403, 4404, 4410].includes(ev.code)) { leaveRoom(ev.code === 4410 ? 'This room has been closed.' : 'You are not a player in that room.'); return; }
+    scheduleReconnect();
+  };
+}
+
+function closeSocket(intentional) {
+  clearTimeout(S.retryTimer);
+  clearInterval(S.pingTimer);
+  if (S.ws) { S.intentional = intentional; try { S.ws.close(); } catch { /* ignore */ } S.ws = null; }
+}
+
+function scheduleReconnect() {
+  clearTimeout(S.retryTimer);
+  const delay = Math.min(8000, 700 * 2 ** Math.min(S.retry++, 4));
+  S.retryTimer = setTimeout(async () => {
+    if (!S.code) return;
+    const info = await api(`/api/rooms/${S.code}`);
+    if (info.ok && info.exists === false) { leaveRoom('That room is no longer available.'); return; }
+    connect(S.code);
+  }, delay);
+}
+
+function setConnected(v) {
+  S.connected = v;
+  const b = $('banner');
+  if (S.code && !v) { b.textContent = 'Connection lost. Reconnecting…'; b.hidden = false; }
+  else b.hidden = true;
+}
+
+function send(msg) {
+  if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(msg)); return true; }
+  toast('Not connected yet. Reconnecting…', 'warn');
+  return false;
+}
+
+function ping() { if (S.ws?.readyState === 1) S.ws.send(JSON.stringify({ t: 'ping', ts: Date.now() })); }
+
+function leaveRoom(message) {
+  closeSocket(true);
+  S.code = null; S.st = null; S.chat = []; S.unread = 0; S.connected = false; S.retry = 0;
+  ls.del('wd_room');
+  music.stop();
+  $('banner').hidden = true;
+  closeAllOverlays();
+  screenHome();
+  if (message) toast(message, 'warn', 4200);
+}
+
+function closeAllOverlays() {
+  $('hintDock').replaceChildren();
+  $('dock').hidden = true;
+  closePanel();
+}
+
+// ---------------------------------------------------------------- incoming messages
+function onMessage(m) {
+  switch (m.t) {
+    case 'state':
+      if (!S.connected) { setConnected(true); S.retry = 0; ping(); clearInterval(S.pingTimer); S.pingTimer = setInterval(ping, 20000); }
+      onState(m.state);
+      break;
+    case 'event': onEvent(m); break;
+    case 'chat': addChat(m.message); break;
+    case 'pong': S.clockOffset = m.serverNow - (Date.now() + m.clientTs) / 2; break;
+    case 'auth_failed': leaveRoom(m.message || 'Could not join the room.'); break;
+    case 'error':
+      S.pendingGuess = false;
+      S.responding.clear();
+      toast(m.message || 'Something went wrong.', 'err');
+      if (S.st) renderHintDock(S.st, true);
+      if (S.screen === 'game' && S.update) S.update(S.st);
+      break;
+    default: break;
+  }
+}
+
+function onState(st) {
+  S.st = st;
+  setSfxEnabled(st.settings?.keyboardSounds !== false);
+  for (const c of st.chat || []) if (!S.chat.some((x) => x.id === c.id)) S.chat.push(c);
+  S.chat.sort((a, b) => a.at - b.at);
+  S.pendingGuess = false;
+  clearTimeout(S.pendingTimer);
+  if (S.lastMatch !== st.matchId) { S.lastMatch = st.matchId; S.acked.clear(); S.responding.clear(); }
+  const want = { lobby: 'lobby', words: 'words', playing: 'game', finished: 'result', closed: 'closed' }[st.phase];
+  if (S.screen !== want) {
+    ({ lobby: screenLobby, words: screenWords, game: screenGame, result: screenResult, closed: screenClosed }[want])();
+  }
+  S.update?.(st);
+  renderHintDock(st);
+  renderDock(st);
+  refreshPanel();
+  music.sync(st.music, S.clockOffset, st.serverNow, st.settings?.musicEnabled !== false);
+  const myTurn = st.turn === st.seat;
+  if (st.phase === 'playing' && myTurn && S.lastTurn === false) sfx.turn();
+  S.lastTurn = st.phase === 'playing' ? myTurn : null;
+}
+
+function onEvent(m) {
+  const st = S.st;
+  switch (m.kind) {
+    case 'match_started': sfx.start(); toast('Match started! Good luck!', 'good'); break;
+    case 'guess': {
+      const mine = st && m.seat === st.seat;
+      (m.hit ? sfx.correct : sfx.wrong)();
+      const opp = st?.players[1 - st.seat]?.nickname || 'Opponent';
+      setMsg(mine
+        ? (m.hit ? `Nice! ${m.letter} appears ${m.count}×` : `No ${m.letter} in their word`)
+        : (m.hit ? `${opp} found a letter in your word` : `${opp} missed with ${m.letter}`), m.hit ? 'good' : 'bad');
+      if (!m.hit && mine) shake('#theirTiles');
+      if (m.hit && !mine) shake('#myTiles', 'pop');
+      break;
+    }
+    case 'hint_incoming': sfx.hint(); break;
+    case 'hint_received': toast('Your opponent received the request.', 'good'); break;
+    case 'hint_delivered':
+      sfx.hint();
+      toast(m.type === 'synonym' ? `Your opponent's hint: ${String(m.hint).toUpperCase()}` : `Hint: the letter ${m.hint} appears ${m.count}×`, 'good', 5000);
+      break;
+    case 'hint_declined': toast('Your opponent declined the hint request.', 'warn'); break;
+    case 'hint_expired': if (!m.incoming) toast('Your hint request expired. You can ask again.', 'warn'); break;
+    case 'hint_cancelled': break;
+    case 'finished': (st && m.winner === st.seat ? sfx.win : sfx.lose)(); break;
+    case 'rematch': toast('Rematch! Choose new secret words.', 'good'); break;
+    case 'room_closed': toast('This room was closed.', 'warn', 4000); break;
+    default: break;
+  }
+}
+
+function setMsg(text, kind) { const el = $('gameMsg'); if (el) { el.textContent = text; el.className = `msgline ${kind || ''}`; } }
+function shake(sel, cls = 'shake') { const el = document.querySelector(sel); if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+// ---------------------------------------------------------------- lobby
+function playerCard(p, label) {
+  if (!p) return h('div', { class: 'pcard empty' }, h('div', { class: 'av' }, avatar('?', 64)), h('div', { class: 'nm' }, 'Waiting…'), h('div', { class: 'chip pulse' }, label));
+  return h('div', { class: `pcard ${p.ready ? 'ready' : ''}` },
+    h('div', { class: 'av' }, avatar(p.avatar, 64)),
+    h('div', { class: 'nm' }, p.nickname),
+    h('div', { class: 'row', style: 'justify-content:center;margin-top:6px;flex-wrap:wrap' },
+      h('span', { class: `chip ${p.connected ? 'on' : 'off'}` }, h('i', { class: 'dot' }), p.connected ? 'Online' : 'Offline'),
+      h('span', { class: `chip ${p.ready ? 'on' : ''}` }, p.ready ? 'Ready' : 'Not ready')));
+}
+
+function screenLobby() {
+  const codeEl = h('div', { class: 'big' });
+  const invite = h('input', { type: 'text', readonly: true, 'aria-label': 'Invite link', onfocus: (e) => e.target.select() });
+  const playersEl = h('div', { class: 'players' });
+  const status = h('div', { class: 'center sub' });
+  const readyBtn = h('button', { class: 'btn primary block', onclick: () => {
+    const me = S.st.players[S.st.seat];
+    send({ t: 'ready', ready: !me.ready });
+  } });
+  const copy = h('button', { class: 'btn icon', 'aria-label': 'Copy invite link', onclick: async () => {
+    try {
+      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'WordDuel', text: 'Join my WordDuel room!', url: invite.value });
+      else { await navigator.clipboard.writeText(invite.value); toast('Invite link copied!', 'good'); }
+    } catch { invite.select(); toast('Press copy to share the link.', 'warn'); }
+  } }, icon('copy'));
+  const el = h('div', { class: 'stack' },
+    h('div', { class: 'topbar' },
+      h('button', { class: 'btn ghost icon', 'aria-label': 'Leave room', onclick: () => leaveRoom() }, icon('home')),
+      h('h2', {}, 'Lobby')),
+    h('div', { class: 'card roomcode' }, h('div', { class: 'sub' }, 'Room code'), codeEl,
+      h('div', { class: 'invite', style: 'margin-top:10px' }, invite, copy)),
+    playersEl, status, readyBtn);
+  show('lobby', el, (st) => {
+    codeEl.textContent = st.code;
+    invite.value = `${location.origin}/?room=${st.code}`;
+    playersEl.replaceChildren(playerCard(st.players[0], 'Player 1'), playerCard(st.players[1], 'Waiting for player 2'));
+    const me = st.players[st.seat];
+    const both = st.players.length === 2;
+    readyBtn.disabled = !both;
+    readyBtn.replaceChildren(icon('check'), me.ready ? 'Not ready' : 'I’m ready!');
+    const n = st.players.filter((p) => p.ready).length;
+    status.textContent = both ? `The match starts when both players are ready (${n}/2).` : 'Send the invite link or room code to your friend…';
+    status.className = `center sub ${both ? '' : 'pulse'}`;
+  });
+}
+
+// ---------------------------------------------------------------- word entry
+function screenWords() {
+  let editing = false;
+  let lastSent = null;
+  const input = h('input', { type: 'text', id: 'secret', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'Your secret word', style: 'text-transform:uppercase;letter-spacing:4px;text-align:center;font-weight:900;font-size:22px', oninput: () => {
+    input.value = input.value.replace(/[^a-zA-Z]/g, '').toUpperCase();
+    validate();
+  } });
+  const err = h('div', { class: 'error', role: 'alert' });
+  const btn = h('button', { class: 'btn primary block' }, icon('check'), 'Lock in word');
+  const info = h('div', { class: 'sub center' });
+  const oppStatus = h('div', { class: 'center', style: 'font-weight:800' });
+  const set = h('div', { class: 'card center', hidden: true });
+  const form = h('div', { class: 'card stack' },
+    h('h2', {}, 'Choose your secret word'),
+    h('div', { class: 'sub' }, 'Letters A-Z only. Pick something your friend can crack. They will see how many letters it has, never the word itself.'),
+    input, info, err, btn);
+  function validate() {
+    const c = S.st.settings;
+    const n = input.value.length;
+    info.textContent = `${n} letters (${c.minWordLength}-${c.maxWordLength} allowed)`;
+    btn.disabled = n < c.minWordLength || n > c.maxWordLength || new Set(input.value).size < 2;
+  }
+  btn.onclick = () => {
+    err.textContent = '';
+    lastSent = input.value;
+    if (send({ t: 'word', word: input.value })) btn.disabled = true; else lastSent = null;
+  };
+  const el = h('div', { class: 'stack' },
+    h('div', { class: 'topbar' }, h('button', { class: 'btn ghost icon', 'aria-label': 'Leave room', onclick: () => leaveRoom() }, icon('home')), h('h2', {}, 'Secret words')),
+    form, set, oppStatus);
+  show('words', el, (st) => {
+    const opp = st.players[1 - st.seat];
+    const mine = st.myWord;
+    input.maxLength = st.settings.maxWordLength;
+    if (editing && mine && mine === lastSent) editing = false; // server accepted the new word
+    const showSet = !!mine && !editing;
+    set.hidden = !showSet;
+    form.hidden = showSet;
+    if (showSet) {
+      set.replaceChildren(
+        h('div', { class: 'sub' }, 'Your secret word is locked in'),
+        h('div', { style: 'font-size:30px;font-weight:900;letter-spacing:6px;margin:8px 0' }, mine),
+        h('div', { class: 'sub', style: 'margin-bottom:10px' }, 'You can still change it until your opponent locks in theirs.'),
+        h('button', { class: 'btn small', onclick: () => { editing = true; lastSent = null; input.value = mine; set.hidden = true; form.hidden = false; validate(); input.focus(); } }, 'Change word'));
+    } else if (!editing || document.activeElement !== input) validate();
+    oppStatus.textContent = opp?.wordSubmitted ? `${opp.nickname} has chosen a word (${st.target?.length} letters).` : `${opp?.nickname || 'Your friend'} is choosing\u2026`;
+    oppStatus.className = `center ${opp?.wordSubmitted ? 'ok' : 'sub pulse'}`;
+  });
+}
+
+// ---------------------------------------------------------------- game
+const QWERTY = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+const ALPHA = ['ABCDEFGHI', 'JKLMNOPQR', 'STUVWXYZ'];
+
+function paintTiles(container, letters, opts = {}) {
+  const n = letters.length;
+  if (container.children.length !== n) {
+    container.replaceChildren(...Array.from({ length: n }, () => h('div', { class: `tile${opts.mine ? ' mine' : ''}` })));
+    container.style.setProperty('--per', String(Math.min(n, 10)));
+  }
+  letters.forEach((l, i) => {
+    const t = container.children[i];
+    const was = t.classList.contains('open');
+    if (l) {
+      t.textContent = l;
+      t.classList.add('open');
+      if (!was && opts.animate !== false) { t.classList.remove('flip'); void t.offsetWidth; t.classList.add('flip'); }
+    } else { t.textContent = opts.mine ? '' : ''; t.classList.remove('open', 'flip'); }
+  });
+}
+
+function screenGame() {
+  let layout = null;
+  const keys = new Map();
+  const kb = h('div', { class: 'kb', role: 'group', 'aria-label': 'Letter keyboard' });
+  const buildKb = (lay) => {
+    layout = lay; keys.clear();
+    kb.replaceChildren(...(lay === 'alphabetical' ? ALPHA : QWERTY).map((row) =>
+      h('div', { class: 'kr' }, ...[...row].map((ch) => {
+        const k = h('button', { class: 'key', type: 'button', 'data-k': ch, 'aria-label': `Guess ${ch}`, onclick: () => guessLetter(ch) }, ch);
+        keys.set(ch, k);
+        return k;
+      }))));
+  };
+  const hudMe = h('div', { class: 'hp me' }), hudOpp = h('div', { class: 'hp opp' });
+  const turnbar = h('div', { class: 'turnbar' });
+  const theirTiles = h('div', { class: 'tiles', id: 'theirTiles' });
+  const myTiles = h('div', { class: 'tiles small', id: 'myTiles' });
+  const theirLbl = h('div', { class: 'lbl' });
+  const hints = h('div', { class: 'hints' });
+  const msg = h('div', { class: 'msgline', id: 'gameMsg', 'aria-live': 'polite' });
+  const synBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'synonym' }) });
+  const letBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'letter' }) });
+  const mini = h('div', { class: 'mini' }, h('div', { class: 'lbl' }, 'Your word (your opponent is guessing it)'), myTiles);
+  const el = h('div', { class: 'stack' },
+    h('div', { class: 'hud' }, hudMe, h('div', { class: 'vs' }, 'VS'), hudOpp),
+    turnbar,
+    h('div', { class: 'card board' }, theirLbl, theirTiles, hints, mini),
+    msg, kb,
+    h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--pink)' }), 'opponent tried this letter on your word')),
+    h('div', { class: 'tools' }, synBtn, letBtn));
+
+  const hud = (el, p, stats, mine) => {
+    el.className = `hp ${mine ? 'me' : 'opp'}`;
+    el.replaceChildren(
+      h('div', { class: 'who' }, avatar(p.avatar, 26), h('span', { class: 'n' }, mine ? `${p.nickname} (you)` : p.nickname)),
+      h('div', { class: 'nums' }, h('span', {}, 'Attempts ', h('b', {}, String(stats.attempts))), h('span', { class: 'g' }, icon('check'), h('b', {}, String(stats.correct))), h('span', { class: 'r' }, icon('x'), h('b', {}, String(stats.wrong)))));
+  };
+
+  show('game', el, (st) => {
+    if (layout !== st.settings.keyboardLayout) buildKb(st.settings.keyboardLayout);
+    const me = st.seat, opp = 1 - me;
+    const myTurn = st.turn === me;
+    hud(hudMe, st.players[me], st.stats[me], true);
+    hud(hudOpp, st.players[opp], st.stats[opp], false);
+    hudMe.classList.toggle('turn', myTurn);
+    hudOpp.classList.toggle('turn', !myTurn);
+    turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
+    turnbar.textContent = myTurn ? 'Your turn - pick a letter!' : `Waiting for ${st.players[opp].nickname}…`;
+    theirLbl.textContent = `${st.players[opp].nickname}'s word (${st.target.length} letters)`;
+    paintTiles(theirTiles, st.target.pattern);
+    paintTiles(myTiles, st.mine.pattern.map((l, i) => (l ? st.myWord[i] : null)), { mine: true });
+    // show my own letters faintly so I can see what I'm defending
+    [...myTiles.children].forEach((t, i) => { if (!t.classList.contains('open')) t.textContent = st.myWord[i]; });
+    // keyboard
+    const mineState = new Map(st.target.guessed.map((g) => [g.letter, g.state]));
+    const oppTried = new Set(st.mine.guessed.filter((g) => g.state !== 'hint').map((g) => g.letter));
+    kb.classList.toggle('idle', !myTurn);
+    for (const [ch, k] of keys) {
+      const state = mineState.get(ch);
+      k.className = `key${state ? ` used ${state}` : ''}`;
+      k.disabled = !!state || !myTurn || S.pendingGuess;
+      k.querySelector('.opp')?.remove();
+      if (oppTried.has(ch)) k.append(h('i', { class: 'opp' }));
+    }
+    // hints received
+    hints.replaceChildren(...st.hintHistory.filter((x) => x.requester === me && x.type === 'synonym' && x.status === 'completed')
+      .map((x) => h('div', { class: 'hintline' }, 'Your opponent’s hint: ', h('b', {}, String(x.payload).toUpperCase()))));
+    // hint buttons
+    const left = st.hintsLeft[me];
+    const pend = (type) => st.outgoing.some((o) => o.type === type);
+    synBtn.replaceChildren(icon('lightbulb'), `Synonym hint `, h('small', {}, `(${left.synonym} left)`));
+    synBtn.disabled = left.synonym < 1 || pend('synonym');
+    letBtn.replaceChildren(icon('type'), `Letter hint `, h('small', {}, `(${left.letter} left)`));
+    letBtn.disabled = !st.settings.letterHintEnabled || left.letter < 1 || pend('letter');
+    letBtn.hidden = !st.settings.letterHintEnabled;
+    if (!st.settings.letterHintEnabled) synBtn.parentElement.style.gridTemplateColumns = '1fr';
+  });
+}
+
+function guessLetter(l) {
+  const st = S.st;
+  if (!st || st.phase !== 'playing' || st.turn !== st.seat || S.pendingGuess) return;
+  if (st.target.guessed.some((g) => g.letter === l)) return;
+  S.pendingGuess = true;
+  clearTimeout(S.pendingTimer);
+  S.pendingTimer = setTimeout(() => { S.pendingGuess = false; if (S.screen === 'game') S.update(S.st); }, 4000);
+  if (!send({ t: 'guess', letter: l })) { S.pendingGuess = false; return; }
+  if (S.screen === 'game') S.update(st); // disable keys immediately: prevents double submission
+}
+
+document.addEventListener('keydown', (e) => {
+  if (S.screen !== 'game' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); guessLetter(e.key.toUpperCase()); }
+});
+
+// ---------------------------------------------------------------- hint popups (non-blocking)
+const timers = new Set();
+function timerEl(expiresAt) {
+  const t = h('span', { class: 'timer' });
+  t.dataset.exp = String(expiresAt);
+  timers.add(t);
+  return t;
+}
+setInterval(() => {
+  for (const t of timers) {
+    if (!t.isConnected) { timers.delete(t); continue; }
+    const left = Math.max(0, Math.ceil((Number(t.dataset.exp) - (Date.now() + S.clockOffset)) / 1000));
+    t.textContent = fmtTime(left);
+    t.classList.toggle('low', left <= 10);
+  }
+}, 250);
+
+function renderHintDock(st, force) {
+  const dock = $('hintDock');
+  if (st.phase !== 'playing') { dock.replaceChildren(); return; }
+  const want = new Map();
+  if (st.incoming) want.set(`in:${st.incoming.id}`, () => incomingPopup(st.incoming));
+  for (const o of st.outgoing) want.set(`out:${o.id}`, () => outgoingCard(o, st));
+  for (const child of [...dock.children]) if (!want.has(child.dataset.key)) child.remove();
+  for (const [key, build] of want) {
+    let node = [...dock.children].find((c) => c.dataset.key === key);
+    if (!node) { node = build(); node.dataset.key = key; dock.append(node); }
+    else if (key.startsWith('out:')) { const fresh = build(); fresh.dataset.key = key; node.replaceWith(fresh); }
+    else if (key.startsWith('in:') && (force || node.dataset.sig !== incomingSig(st.incoming))) {
+      const fresh = build(); fresh.dataset.key = key; node.replaceWith(fresh);
+    }
+  }
+  // tell the server the popup was displayed (requester sees "received")
+  if (st.incoming && !S.acked.has(st.incoming.id)) { S.acked.add(st.incoming.id); send({ t: 'hint_ack', requestId: st.incoming.id }); }
+}
+
+const incomingSig = (inc) => `${inc.status}|${(inc.availableLetters || []).join('')}`;
+let letterChoice = null, synonymDraft = '';
+
+function incomingPopup(inc) {
+  const busy = S.responding.has(inc.id);
+  const isLetter = inc.type === 'letter';
+  const status = h('span', { class: 'chip' }, inc.status === 'accepted' ? 'Delivered' : 'Pending');
+  const synInput = h('input', { type: 'text', maxlength: 30, placeholder: 'Enter synonym or related word', 'aria-label': 'Hint', value: synonymDraft, disabled: busy, oninput: () => { synonymDraft = synInput.value; sendBtn.disabled = busy || synInput.value.trim().length < 2; } });
+  const sendBtn = h('button', { class: 'btn good grow', disabled: true, onclick: () => {
+    S.responding.add(inc.id); sendBtn.disabled = true; decl.disabled = true;
+    if (isLetter) send({ t: 'hint_respond', requestId: inc.id, action: 'submit', letter: letterChoice });
+    else { send({ t: 'hint_respond', requestId: inc.id, action: 'submit', synonym: synInput.value }); synonymDraft = ''; }
+    letterChoice = null;
+  } }, icon('send'), isLetter ? 'Send Selected Letter' : 'Send Hint');
+  const decl = h('button', { class: 'btn', disabled: busy, onclick: () => { S.responding.add(inc.id); decl.disabled = true; sendBtn.disabled = true; send({ t: 'hint_respond', requestId: inc.id, action: 'decline' }); } }, 'Decline');
+  let opts = null;
+  if (isLetter) {
+    const letters = inc.availableLetters || [];
+    if (!letters.includes(letterChoice)) letterChoice = null;
+    opts = h('div', { class: 'opts', role: 'group', 'aria-label': 'Available letters' }, ...letters.map((l) => h('button', { type: 'button', 'aria-pressed': String(l === letterChoice), disabled: busy, onclick: (e) => {
+      letterChoice = l;
+      opts.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === l)));
+      sendBtn.disabled = false;
+    } }, l)));
+    sendBtn.disabled = busy || !letterChoice;
+  } else sendBtn.disabled = busy || synInput.value.trim().length < 2;
+  const node = h('div', { class: 'popup', role: 'dialog', 'aria-label': 'Hint request' },
+    h('h3', {}, isLetter ? 'Your opponent needs a letter hint!' : 'Your opponent needs a synonym hint!'),
+    h('div', { class: 'meta' },
+      h('span', {}, h('b', {}, inc.requesterNickname), ` · ${isLetter ? 'Letter hint' : 'Synonym hint'}`),
+      status, h('span', {}, 'Time left ', timerEl(inc.expiresAt))),
+    isLetter ? h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Pick one letter from your word to reveal (every copy of it will show):') : h('div', { class: 'sub', style: 'margin-bottom:8px' }, 'Type any synonym or related word. Don’t give away the word itself!'),
+    isLetter ? opts : synInput,
+    h('div', { class: 'row', style: 'margin-top:10px' }, sendBtn, decl));
+  node.dataset.sig = incomingSig(inc);
+  return node;
+}
+
+function outgoingCard(o) {
+  return h('div', { class: 'popup waiting' }, h('div', { class: 'row' },
+    h('div', { class: 'grow' }, h('b', {}, o.type === 'synonym' ? 'Synonym hint requested' : 'Letter hint requested'),
+      h('div', { class: 'sub' }, o.status === 'accepted' ? 'Your opponent has it… waiting for their answer' : 'Waiting for your opponent…', ' ', timerEl(o.expiresAt))),
+    h('button', { class: 'btn small', onclick: () => send({ t: 'hint_cancel', requestId: o.id }) }, 'Cancel')));
+}
+
+// ---------------------------------------------------------------- results + feedback
+function screenResult() {
+  const el = h('div', { class: 'stack' });
+  show('result', el, (st) => {
+    const me = st.seat, r = st.result;
+    const win = r.winner === me;
+    const opp = 1 - me;
+    const maxAtt = Math.max(1, r.players[0].attempts, r.players[1].attempts);
+    const stat = (label, key) => [h('div', { class: 'val' }, String(r.players[me][key])), h('div', { class: 'lab' }, label), h('div', { class: 'val' }, String(r.players[opp][key]))];
+    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#8b6cff', '#22d3ee', '#ff4d8d', '#fbbf24', '#34d399'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` })) ) : null;
+    const wordTiles = (idx) => {
+      const c = h('div', { class: 'tiles small' });
+      const w = r.words?.[idx] || '';
+      c.style.setProperty('--per', String(Math.min(w.length, 10)));
+      for (const ch of w) c.append(h('div', { class: `tile final${r.winner !== idx ? ' win' : ''}` }, ch));
+      return c;
+    };
+    const me_ = st.players[me], opp_ = st.players[opp];
+    const meWantsAgain = me_.playAgain, oppWantsAgain = opp_?.playAgain;
+    const againBtn = h('button', { class: 'btn primary grow', disabled: meWantsAgain || !opp_?.connected, onclick: () => send({ t: 'play_again' }) }, icon('zap'), meWantsAgain ? `Waiting for ${opp_.nickname}…` : 'Play again');
+    el.replaceChildren(...[
+      h('div', { class: `card winner ${win ? 'win' : 'lose'}` }, confetti,
+        h('div', { class: 'trophy' }, icon(win ? 'trophy' : 'flag')),
+        h('h1', {}, win ? 'You won!' : `${st.players[r.winner].nickname} wins!`),
+        h('div', { class: 'sub' }, `${r.durationSeconds != null ? `Match time ${fmtTime(r.durationSeconds)} · ` : ''}${r.players[r.winner].attempts} winning attempts`)),
+      h('div', { class: 'card stack' },
+        h('div', { class: 'cmp' },
+          h('div', { class: 'head' }, avatar(me_.avatar, 40), h('span', {}, 'You')), h('div', {}), h('div', { class: 'head' }, avatar(opp_.avatar, 40), h('span', {}, opp_.nickname)),
+          ...stat('Attempts', 'attempts'), ...stat('Correct', 'correct'), ...stat('Wrong', 'wrong'),
+          ...stat('Synonym hints', 'synonymHints'), ...stat('Letter hints', 'letterHints'),
+          h('div', { class: 'bar r' }, h('i', { style: `width:${(r.players[me].attempts / maxAtt) * 100}%` })), h('div', { class: 'lab' }, 'attempts'), h('div', { class: 'bar' }, h('i', { style: `width:${(r.players[opp].attempts / maxAtt) * 100}%` })))),
+      h('div', { class: 'card stack' }, h('h2', {}, 'The secret words'),
+        h('div', { class: 'sub center' }, `${me_.nickname} (you)`), wordTiles(me),
+        h('div', { class: 'sub center' }, opp_.nickname), wordTiles(opp)),
+      oppWantsAgain && !meWantsAgain ? h('div', { class: 'note center' }, `${opp_.nickname} wants a rematch!`) : null,
+      h('div', { class: 'row' }, againBtn, h('button', { class: 'btn grow', onclick: () => leaveRoom() }, icon('home'), 'Return home')),
+      feedbackCard(me_.nickname)].filter(Boolean));
+  });
+}
+
+let feedbackDraft = { type: 'general', message: '' };
+function feedbackCard(nickname) {
+  const types = [['improvement', 'Improvement suggestion'], ['bug', 'Bug report'], ['feature', 'New feature request'], ['general', 'General feedback']];
+  const sel = h('select', { id: 'fbType', 'aria-label': 'Feedback type', onchange: () => { feedbackDraft.type = sel.value; } }, ...types.map(([v, l]) => h('option', { value: v, selected: v === feedbackDraft.type }, l)));
+  const msg = h('textarea', { maxlength: 2000, placeholder: 'Tell us what you think…', oninput: () => { feedbackDraft.message = msg.value; } }, feedbackDraft.message);
+  msg.value = feedbackDraft.message;
+  const nick = h('input', { type: 'text', maxlength: 32, placeholder: 'Nickname (optional)', value: nickname || '' });
+  const out = h('div', { role: 'status' });
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, icon('send'), 'Send feedback');
+  return h('form', { class: 'card stack', onsubmit: async (e) => {
+    e.preventDefault();
+    btn.disabled = true; out.textContent = '';
+    const r = await api('/api/feedback', { type: sel.value, message: msg.value, nickname: nick.value });
+    if (r.ok) { feedbackDraft = { type: 'general', message: '' }; out.className = 'ok'; out.textContent = 'Thank you! Your feedback was sent.'; msg.value = ''; }
+    else { out.className = 'error'; out.textContent = r.message || 'Could not send. Try again.'; }
+    btn.disabled = false;
+  } },
+    h('h2', {}, 'Thanks for playing WordDuel!'),
+    h('div', { class: 'sub' }, 'Would you like to suggest any improvement or a new feature?'),
+    sel, msg, nick, out, btn);
+}
+
+function screenClosed() {
+  show('closed', h('div', { class: 'stack center', style: 'margin:auto' },
+    h('div', { class: 'bigic' }, icon('shield')),
+    h('h2', {}, 'This room was closed'),
+    h('p', { class: 'sub' }, S.st?.closedReason || 'The room is no longer available.'),
+    h('button', { class: 'btn primary', onclick: () => leaveRoom() }, icon('home'), 'Back to home')));
+}
+
+// ---------------------------------------------------------------- dock + side panel (chat, music, hint history)
+function renderDock(st) {
+  const dock = $('dock');
+  dock.hidden = false;
+  const chatOn = st.settings.chatEnabled, musicOn = st.settings.musicEnabled;
+  dock.replaceChildren(...[
+    chatOn ? h('button', { class: 'btn', onclick: () => openPanel('chat') }, icon('message-circle'), 'Chat', S.unread ? h('span', { class: 'badge' }, String(Math.min(S.unread, 9))) : null) : null,
+    musicOn ? h('button', { class: 'btn', onclick: () => openPanel('music') }, icon('music'), 'Music') : null,
+    st.hintHistory.length ? h('button', { class: 'btn', onclick: () => openPanel('hints') }, icon('lightbulb'), 'Hints') : null].filter(Boolean));
+}
+
+function addChat(msg) {
+  if (!S.chat.some((x) => x.id === msg.id)) S.chat.push(msg);
+  const mine = S.st && msg.seat === S.st.seat;
+  if (S.panel === 'chat') refreshPanel(true);
+  else if (!mine) { S.unread++; if (S.st) renderDock(S.st); sfx.chat(); }
+}
+
+function openPanel(tab) {
+  S.panel = tab;
+  if (tab === 'chat') { S.unread = 0; if (S.st) renderDock(S.st); }
+  const wrap = $('panelWrap');
+  wrap.hidden = false;
+  wrap.onclick = (e) => { if (e.target === wrap) closePanel(); };
+  refreshPanel(false, true);
+}
+function closePanel() { S.panel = null; music.place(null); const w = $('panelWrap'); w.hidden = true; w.replaceChildren(); }
+
+function refreshPanel(scrollChat, rebuild) {
+  if (!S.panel || !S.st) return;
+  const st = S.st;
+  const wrap = $('panelWrap');
+  let panel = wrap.querySelector('#panel');
+  if (!panel || rebuild) {
+    panel = h('div', { id: 'panel', role: 'dialog', 'aria-label': 'Side panel' });
+    wrap.replaceChildren(panel);
+  }
+  const tabBtn = (id, label, ic) => h('button', { role: 'tab', 'aria-selected': String(S.panel === id), onclick: () => openPanel(id) }, icon(ic), label);
+  const tabs = h('div', { class: 'tabs', role: 'tablist' },
+    st.settings.chatEnabled ? tabBtn('chat', 'Chat', 'message-circle') : null,
+    st.settings.musicEnabled ? tabBtn('music', 'Music', 'music') : null,
+    tabBtn('hints', 'Hints', 'lightbulb'),
+    h('button', { class: 'x', 'aria-label': 'Close', onclick: closePanel }, icon('x')));
+  let body;
+  if (S.panel === 'chat') body = chatBody(st, scrollChat);
+  else if (S.panel === 'music') body = musicBody(st);
+  else body = hintsBody(st);
+  // keep chat input focus/typing when only new messages arrive
+  if (S.panel === 'chat' && !rebuild && panel.querySelector('.chatlog')) {
+    const log = panel.querySelector('.chatlog');
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.replaceChildren(...S.chat.map((m) => chatMsg(m, st)));
+    if (near || scrollChat) log.scrollTop = log.scrollHeight;
+    return;
+  }
+  panel.replaceChildren(tabs, ...(Array.isArray(body) ? body : [body]));
+  const log = panel.querySelector('.chatlog');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+function chatMsg(m, st) {
+  const mine = m.seat === st.seat;
+  return h('div', { class: `msg${mine ? ' me' : ''}` },
+    h('div', { class: 'by' }, h('span', {}, mine ? 'You' : m.nickname), h('span', {}, new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))),
+    h('div', {}, m.text));
+}
+
+function chatBody(st) {
+  const input = h('input', { type: 'text', maxlength: 300, placeholder: 'Message…', autocomplete: 'off', 'aria-label': 'Chat message' });
+  const log = h('div', { class: 'chatlog', 'aria-live': 'polite' }, ...(S.chat.length ? S.chat.map((m) => chatMsg(m, st)) : [h('div', { class: 'sub center', style: 'margin:auto' }, 'Say hi to your opponent')]));
+  const form = h('form', { class: 'chatform', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; if (send({ t: 'chat', text: t })) input.value = ''; } },
+    input, h('button', { class: 'btn primary icon', type: 'submit', 'aria-label': 'Send message' }, icon('send')));
+  setTimeout(() => input.focus(), 50);
+  return [h('div', { class: 'pbody', style: 'padding-bottom:0' }, log), form];
+}
+
+function hintsBody(st) {
+  const rows = st.hintHistory.map((x) => {
+    const mineReq = x.requester === st.seat;
+    const who = mineReq ? 'You asked' : `${st.players[x.requester].nickname} asked`;
+    const what = x.type === 'synonym' ? 'synonym' : 'letter';
+    return h('div', { class: 'h' }, h('span', {}, `${who} for a ${what} hint`, x.payload ? h('b', {}, ` → ${String(x.payload).toUpperCase()}`) : null), h('span', { class: `st-${x.status}` }, x.status));
+  });
+  const left = st.hintsLeft[st.seat];
+  return h('div', { class: 'pbody' },
+    h('div', { class: 'note' }, `You have ${left.synonym} synonym hint(s) and ${left.letter} letter hint left. Your opponent chooses every hint by hand.`),
+    h('div', { class: 'hist' }, ...(rows.length ? rows : [h('div', { class: 'sub center' }, 'No hint requests yet.')])));
+}
+
+function musicBody(st) {
+  const m = st.music;
+  const cur = m.track;
+  const cats = new Map();
+  for (const t of S.tracks) { if (!cats.has(t.category)) cats.set(t.category, []); cats.get(t.category).push(t); }
+  const vol = h('input', { type: 'range', min: 0, max: 100, value: String(Math.round(music.volume * 100)), 'aria-label': 'My volume', oninput: () => music.setVolume(vol.value / 100) });
+  const mc = (action) => () => { music.unlock(); send({ t: 'music', action }); };
+  const isYT = !!(cur && ytIdOf(cur.url));
+  const slot = isYT && (!music.audioOnly || music.blocked) ? h('div', { class: 'ytslot', 'aria-label': 'Video from YouTube' }) : null;
+  music.place(slot);
+  const enable = h('button', { class: 'btn good block', hidden: !music.blocked, onclick: () => { music.unlock(); music.resume(); } }, icon('volume-2'), 'Tap to enable audio');
+  return h('div', { class: 'pbody' },
+    h('div', { class: 'card player' },
+      h('div', { class: 'sub' }, cur ? cur.category : 'Shared music - you both hear the same track'),
+      h('div', { class: 'title' }, cur ? cur.title : 'Nothing playing'),
+      slot,
+      isYT && music.blocked ? h('div', { class: 'sub center' }, 'Your browser needs one tap on the video to allow sound. Tap the video once.') : null,
+      isYT && music.status ? h('div', { class: 'sub center', 'data-ytstatus': '' }, `Player: ${music.status}`) : null,
+      h('div', { class: 'ctl' },
+        h('button', { class: 'btn icon', 'aria-label': 'Previous', onclick: mc('prev') }, icon('skip-back')),
+        h('button', { class: 'btn primary icon', 'aria-label': m.playing ? 'Pause' : 'Play', onclick: mc(m.playing ? 'pause' : 'play') }, icon(m.playing ? 'pause' : 'play')),
+        h('button', { class: 'btn icon', 'aria-label': 'Next', onclick: mc('next') }, icon('skip-forward'))),
+      h('label', { class: 'field' }, h('span', { class: 'row' }, icon('volume-2'), 'My volume (only affects you)'), vol), enable,
+      h('label', { class: 'row', style: 'justify-content:center;margin-top:10px;color:var(--muted);font-size:14px' },
+        h('input', { type: 'checkbox', checked: !isSfxMuted(), onchange: (e) => setSfxMuted(!e.target.checked) }), 'Sound effects'),
+      isYT ? h('label', { class: 'row', style: 'justify-content:center;margin-top:6px;color:var(--muted);font-size:14px' },
+        h('input', { type: 'checkbox', checked: music.audioOnly, onchange: (e) => { music.setAudioOnly(e.target.checked); refreshPanel(false, true); } }), 'Audio only (hide video)') : null,
+      isYT && !music.audioOnly ? h('label', { class: 'row', style: 'justify-content:center;margin-top:6px;color:var(--muted);font-size:14px' },
+        h('input', { type: 'checkbox', checked: music.miniOn, onchange: (e) => music.setMini(e.target.checked) }), 'Show small video outside this panel') : null),
+    ...[...cats].map(([cat, list]) => h('div', { class: 'stack' }, h('div', { class: 'sub', style: 'font-weight:800' }, cat),
+      ...list.map((t) => h('button', { class: `track${cur?.id === t.id ? ' cur' : ''}`, onclick: () => { music.unlock(); send({ t: 'music', action: 'select', trackId: t.id }); } }, icon(cur?.id === t.id && m.playing ? 'volume-2' : 'play'), t.title)))),
+    cats.size ? null : h('div', { class: 'sub center' }, 'No tracks available.'));
+}
+
+music.onBlockedChange = () => { if (S.panel === 'music') refreshPanel(false, true); };
+music.onStatus = () => { const el = document.querySelector('[data-ytstatus]'); if (el) el.textContent = `Player: ${music.status}`; };
+music.onEnded = (trackId) => send({ t: 'music', action: 'ended', trackId });
+const YT_WHY = {
+  offline: 'YouTube could not be loaded on this device (offline, or blocked by an ad-blocker/network).',
+  2: 'the link is invalid (error 2)', 5: 'the browser could not play it (error 5)',
+  100: 'the video was removed or is private (error 100)',
+  101: 'the owner does not allow embedding (error 101)', 150: 'the owner does not allow embedding (error 150)',
+  153: 'YouTube could not verify this website, usually a browser privacy setting that hides the referrer (error 153)',
+};
+music.onUnavailable = (trackId, code) => toast(code === 'offline' ? YT_WHY.offline : `YouTube video skipped: ${YT_WHY[code] || 'error ' + code}.`);
+
+// ---------------------------------------------------------------- boot
+async function boot() {
+  screenLoading('Loading…');
+  await loadConfig();
+  const r = await api('/api/music');
+  if (r.ok) S.tracks = r.tracks;
+  const param = new URLSearchParams(location.search).get('room');
+  const wanted = param ? param.toUpperCase().replace(/[^A-Z0-9]/g, '') : null;
+  if (S.code && S.token && (!wanted || wanted === S.code)) return resume();
+  if (wanted) return screenJoin(wanted);
+  screenHome();
+}
+boot();

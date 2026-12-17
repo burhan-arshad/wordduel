@@ -1,0 +1,23 @@
+#root { max-width: 1100px; margin: 0 auto; padding: 16px 16px 60px; }
+.nav { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; scrollbar-width: thin; }
+.nav button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-weight: 800; }
+.nav button[aria-current="page"] { background: #0e0e11; color: var(--text); border-color: var(--violet); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.stat { padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--card2), var(--card)); }
+.stat .n { font-size: 30px; font-weight: 900; background: linear-gradient(90deg, var(--cyan), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.stat .l { color: var(--muted); font-size: 13px; font-weight: 700; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters > * { flex: 1 1 150px; min-height: 44px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.setgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 13px; background: #0e0e11; font-weight: 700; }
+.toggle input { width: 22px; height: 22px; accent-color: var(--violet); }
+.fb { display: flex; flex-direction: column; gap: 8px; }
+.fb .msg { max-width: 100%; white-space: pre-wrap; }
+.pager { display: flex; gap: 10px; align-items: center; justify-content: center; }
+.detail { border: 1px solid var(--violet); }
+tr.click { cursor: pointer; } tr.click:hover td { background: rgba(225, 29, 72, 0.1); }
+.tag { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 800; border: 1px solid var(--line); }
+.tag.completed, .tag.resolved, .tag.waiting, .tag.on { color: var(--green); border-color: rgba(52, 211, 153, .5); }
+.tag.abandoned, .tag.closed { color: var(--red); border-color: rgba(251, 113, 133, .5); }
+.tag.playing, .tag.new, .tag.reviewed { color: var(--amber); border-color: rgba(251, 191, 36, .5); }

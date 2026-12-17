@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Production: use `npx wrangler secret put ADMIN_PASSWORD` and `npx wrangler secret put SESSION_SECRET`.
+# Admin sign-in. These two values ARE the login (username + password). Password must be 8+ characters.
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-me-to-a-long-passphrase
+# At least 32 random characters, e.g. output of: openssl rand -base64 48
+SESSION_SECRET=replace-with-at-least-32-random-characters-xxxxxxxx
+
+# Optional: Google API key (YouTube Data API v3) for the admin "Find songs that can be played" search. See docs/ADMIN_GUIDE.md.
+# YOUTUBE_API_KEY=

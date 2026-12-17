@@ -1,0 +1,63 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "wordduel",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-06-01",
+	// Frontend: static assets are served directly (free, no Worker invocation).
+	// Only /api/* and /ws/* run the Worker.
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": [
+			"/api/*",
+			"/ws/*"
+		]
+	},
+	// One SQLite-backed Durable Object instance per game room.
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "GAME_ROOM",
+				"class_name": "GameRoom"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"GameRoom"
+			]
+		}
+	],
+	// Storage for MP3 files you upload in the admin panel. Create it once: `npx wrangler r2 bucket create wordduel-music`.
+	// (Not using uploads? Delete this line; everything else works and the upload form shows a setup message.)
+	"r2_buckets": [
+		{
+			"binding": "MUSIC",
+			"bucket_name": "wordduel-music"
+		}
+	],
+	// Persistent records. Run `npx wrangler d1 create wordduel-db` and paste the id below.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "wordduel-db",
+			"database_id": "4a2cc9e8-c6ff-47fd-b382-5a2f17d22831",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "wordduel_db",
+			"database_name": "wordduel-db",
+			"database_id": "4a2cc9e8-c6ff-47fd-b382-5a2f17d22831",
+			"remote": true
+		}
+	],
+	// Non-secret config. Secrets (ADMIN_PASSWORD, SESSION_SECRET) are set with `wrangler secret put`.
+	"vars": {
+		"ADMIN_USERNAME": "admin"
+	},
+	"observability": {
+		"enabled": true
+	}
+}

@@ -1,0 +1,30 @@
+{
+  "name": "wordduel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WordDuel - free real-time two-player word guessing game on Cloudflare Workers, Durable Objects and D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --tsconfig tests/tsconfig.json tests/*.test.ts",
+    "db:migrate:local": "wrangler d1 migrations apply wordduel-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply wordduel-db --remote",
+    "music:generate": "node scripts/generate-music.mjs",
+    "e2e:server": "tsx --tsconfig tests/tsconfig.json tests/e2e/server.ts",
+    "e2e": "node tests/e2e/browser.test.cjs",
+    "doctor": "node scripts/doctor.mjs",
+    "admin:unlock:local": "wrangler d1 execute wordduel-db --local --command \"DELETE FROM admin_login_attempts\"",
+    "admin:unlock:remote": "wrangler d1 execute wordduel-db --remote --command \"DELETE FROM admin_login_attempts\"",
+    "admin:test": "node scripts/admin-test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260101.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0",
+    "ws": "^8.18.0",
+    "playwright": "^1.50.0"
+  }
+}
