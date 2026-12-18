@@ -33,7 +33,7 @@ test('create room returns an unpredictable code, invite link and guest token; ro
   // only a HASH of the token is stored
   assert.equal(await one(env, 'SELECT 1 FROM players WHERE token_hash = ?1', r.data.token), null);
   const info = await api(env, 'GET', `/api/rooms/${r.data.code}`);
-  assert.deepEqual(info.data, { ok: true, exists: true });
+  assert.deepEqual(info.data, { ok: true, exists: true, game: 'wordduel' });
   assert.deepEqual((await api(env, 'GET', '/api/rooms/ZZZZZZ')).data, { ok: true, exists: false });
 });
 
@@ -917,4 +917,153 @@ test('shared music over the socket: either player can seek / skip and both recei
   p1.clear();
   await p1.send({ t: 'music', action: 'seek', toMs: 'abc' });
   assert.ok(p1.msgs.some((m: any) => m.t === 'error'), 'invalid seek is refused');
+});
+
+// ------------------------------------------------------------------ multi-game hub
+
+test('rooms remember their game; unknown games are rejected; room info and D1 rows carry the game', async () => {
+  const env = createEnv();
+  assert.equal((await api(env, 'POST', '/api/rooms', { nickname: 'Alice', avatar: 'fox', game: 'poker' })).data.code, 'invalid_game');
+  for (const game of ['tug', 'chain', 'draw', 'connect4', 'wordduel']) {
+    const r = await api(env, 'POST', '/api/rooms', { nickname: 'Alice', avatar: 'fox', game });
+    assert.equal(r.status, 200, game);
+    assert.equal((await api(env, 'GET', `/api/rooms/${r.data.code}`)).data.game, game);
+    assert.equal((await one(env, 'SELECT game FROM rooms WHERE code = ?1', r.data.code) as any).game, game);
+    assert.equal((await one(env, 'SELECT game FROM game_matches WHERE room_code = ?1', r.data.code) as any).game, game);
+  }
+  assert.equal((await api(env, 'POST', '/api/rooms', { nickname: 'Alice', avatar: 'fox' })).status, 200, 'game is optional: defaults to WordDuel');
+  const custom = await api(env, 'POST', '/api/rooms', { nickname: 'Alice', avatar: 'fox', game: 'draw', customCode: 'DRAWFUN' });
+  assert.deepEqual((await api(env, 'GET', '/api/rooms/DRAWFUN')).data, { ok: true, exists: true, game: 'draw' }, 'custom 4-10 character codes can be looked up too');
+});
+
+test('connect four end to end: ready starts the match at once, moves are server-checked, the win is stored and ranked per game', async () => {
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'connect4');
+  await p1.send({ t: 'ready', ready: true });
+  await p2.send({ t: 'ready', ready: true });
+  assert.equal(p1.state().phase, 'playing');
+  assert.equal(p1.state().game, 'connect4');
+  assert.equal(p1.events('match_started').length, 1);
+  assert.equal((await one(env, 'SELECT status FROM rooms WHERE code = ?1', code) as any).status, 'playing');
+  const first = p1.state().turn as number;
+  const [a, b] = first === 0 ? [p1, p2] : [p2, p1];
+  await b.send({ t: 'mg', a: 'drop', col: 0 });
+  assert.equal(b.errors().at(-1).code, 'not_your_turn');
+  for (let i = 0; i < 3; i++) { await a.send({ t: 'mg', a: 'drop', col: 0 }); await b.send({ t: 'mg', a: 'drop', col: 1 }); }
+  await a.send({ t: 'mg', a: 'drop', col: 0 });
+  assert.equal(p1.state().phase, 'finished');
+  assert.equal(p1.state().result.winner, a.seat);
+  assert.match(p2.state().result.summary, /connected four/);
+  assert.equal(p1.state().mini.win.length, 4);
+  assert.equal((await one(env, 'SELECT status, winner_id FROM game_matches WHERE room_code = ?1', code) as any).winner_id, a.guestId);
+  const c4 = (await api(env, 'GET', '/api/leaderboard?game=connect4')).data;
+  assert.equal(c4.rows.length, 2);
+  assert.equal(c4.rows[0].nickname, a.name);
+  assert.equal(c4.rows[0].wins, 1);
+  assert.equal((await api(env, 'GET', '/api/leaderboard')).data.rows.length, 0, 'mini games never leak into the WordDuel leaderboard');
+  assert.equal((await api(env, 'GET', '/api/leaderboard?game=nope')).status, 400);
+  // rematch
+  await p1.send({ t: 'play_again' }); await p2.send({ t: 'play_again' });
+  assert.equal(p1.state().phase, 'playing');
+  assert.equal(p1.state().mini.moves, 0);
+  assert.equal((await all(env, 'SELECT id FROM game_matches WHERE room_code = ?1', code)).length, 2);
+});
+
+test('WordDuel messages are refused in mini-game rooms and mini-game messages in WordDuel rooms', async () => {
+  const env = createEnv();
+  const { p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'connect4');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  for (const m of [{ t: 'guess', letter: 'A' }, { t: 'word', word: 'HELLO' }, { t: 'hint_request', type: 'synonym' }]) {
+    await p1.send(m);
+    assert.equal(p1.errors().at(-1).code, 'wrong_game', JSON.stringify(m));
+  }
+  const w = await startRoom(env);
+  await beginMatch(env, w.p1, w.p2);
+  await w.p1.send({ t: 'mg', a: 'drop', col: 1 });
+  assert.equal(w.p1.errors().at(-1).code, 'wrong_game');
+});
+
+test('draw and guess over sockets: strokes reach only the guesser, the word never does, reconnecting restores the drawing', async () => {
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'draw');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  const drawer = p1.state().mini.drawer === 0 ? p1 : p2;
+  const guesser = drawer === p1 ? p2 : p1;
+  const word = drawer.state().mini.word as string;
+  assert.ok(word);
+  assert.equal(guesser.state().mini.word, null);
+  drawer.clear(); guesser.clear();
+  await drawer.send({ t: 'mg', a: 'stroke', id: 's1', c: 2, w: 1, pts: [100, 100, 200, 220] });
+  assert.equal(guesser.msgs.filter((m) => m.t === 'mgd' && m.ev === 'stroke').length, 1);
+  assert.equal(drawer.msgs.filter((m) => m.t === 'mgd').length, 0, 'the drawer does not get their own strokes echoed');
+  await guesser.send({ t: 'mg', a: 'stroke', id: 'x', c: 0, w: 0, pts: [1, 1] });
+  assert.equal(guesser.errors().at(-1).code, 'not_drawer');
+  assert.ok(!JSON.stringify(guesser.msgs).toLowerCase().includes(`"${word.toLowerCase()}"`), 'the secret word was never sent to the guesser');
+  await guesser.send({ t: 'mg', a: 'guess', text: 'nope nope' });
+  assert.equal(drawer.state().mini.guesses.at(-1).text, 'nope nope');
+  // a late joiner / reconnect gets the strokes in the snapshot
+  const again = await connect(env, code, guesser.token, 'again');
+  assert.deepEqual(again.state().mini.strokes[0].pts, [100, 100, 200, 220]);
+  assert.equal(again.state().mini.word, null);
+  await guesser.send({ t: 'mg', a: 'guess', text: word });
+  assert.equal(guesser.state().mini.stage, 'reveal');
+  assert.equal(guesser.state().mini.word, word);
+  assert.ok(guesser.state().mini.scores[guesser.seat] >= 100);
+});
+
+test('tug of war over sockets: taps send light updates instead of full snapshots, and the round timer runs on the alarm', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'tug');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  assert.equal(p1.state().turn, -1);
+  const startAt = p1.state().mini.startAt as number;
+  assert.ok(env.alarms.get(code)! >= p1.state().mini.endAt, 'an alarm is armed for the end of the round');
+  t.mock.timers.tick(startAt - Date.now() + 500);
+  p1.clear(); p2.clear();
+  await p1.send({ t: 'mg', a: 'taps', n: 5 });
+  await p2.send({ t: 'mg', a: 'taps', n: 2 });
+  assert.equal(p1.msgs.filter((m) => m.t === 'state').length, 0, 'no heavy snapshot per tap');
+  const last = p2.msgs.filter((m) => m.t === 'mgv').at(-1);
+  assert.equal(last.mini.pos, 3);
+  assert.deepEqual(last.mini.taps, [5, 2]);
+  // the alarm ends the round when time is up: seat 0 pulled more, so seat 0 takes round 1
+  t.mock.timers.tick(11_000);
+  await env.rooms.get(code)!.alarm();
+  await env.hub.settle();
+  const st = p1.state();
+  assert.deepEqual(st.mini.wins, [1, 0]);
+  assert.equal(st.mini.round, 2);
+  assert.ok(p2.events('mg').some((e) => e.ev.kind === 'round' && e.ev.winner === 0));
+});
+
+test('word chain over sockets: the alarm ends the match when the player to move runs out of time', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'chain');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  const mover = p1.state().turn === 0 ? p1 : p2;
+  const need = p1.state().mini.need as string;
+  await mover.send({ t: 'mg', a: 'word', word: `${need}ARE` });
+  assert.equal(p1.state().mini.words.length, 1);
+  assert.equal(p1.state().turn, 1 - mover.seat);
+  t.mock.timers.tick(25_000);
+  await env.rooms.get(code)!.alarm();
+  await env.hub.settle();
+  assert.equal(p1.state().phase, 'finished');
+  assert.equal(p1.state().result.winner, mover.seat, 'the other player timed out');
+  assert.equal((await one(env, 'SELECT status FROM game_matches WHERE room_code = ?1', code) as any).status, 'completed');
+});
+
+test('rooms saved before multi-game support still load as WordDuel', async () => {
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env);
+  await beginMatch(env, p1, p2);
+  const store = env.storages.get(code)!;
+  const room = store.get('room') as any;
+  delete room.game; delete room.mg;
+  env.rooms.delete(code); // force a fresh Durable Object instance that reads the old shape
+  const again = await connect(env, code, p1.token, 'again');
+  assert.equal(again.state().game, 'wordduel');
+  assert.equal(again.state().phase, 'playing');
 });

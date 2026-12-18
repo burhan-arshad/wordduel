@@ -8,6 +8,7 @@ import { upsertGuest } from '../database/players';
 import { countActiveRooms, createRoomRows, getRoom, releaseClosedCode, setRoomStatus } from '../database/rooms';
 import { getLeaderboard } from '../database/leaderboard';
 import { publicSettings } from '../game/settings';
+import { isGameId } from '../game/games';
 
 // Best-effort, per-isolate limiters. Add a Cloudflare WAF rate-limiting rule for stronger protection (see docs).
 const roomLimiter = new RateLimiter(10, 60_000);
@@ -40,18 +41,20 @@ export async function handlePublic(req: Request, env: Env, url: URL): Promise<Re
   if (path === '/api/rooms' && method === 'POST') return createRoom(req, env);
   if (path === '/api/rooms/join' && method === 'POST') return joinRoom(req, env);
 
-  const roomInfo = path.match(/^\/api\/rooms\/([A-Za-z0-9]{6})$/);
+  const roomInfo = path.match(/^\/api\/rooms\/([A-Za-z0-9]{4,10})$/);
   if (roomInfo && method === 'GET') {
-    const code = normalizeRoomCode(roomInfo[1])!;
-    const room = await getRoom(env.DB, code);
+    const code = normalizeRoomCode(roomInfo[1]);
+    const room = code ? await getRoom(env.DB, code) : null;
     if (!room || room.status === 'closed') return json({ ok: true, exists: false });
-    return json({ ok: true, exists: true });
+    return json({ ok: true, exists: true, game: room.game });
   }
 
   if (path === '/api/leaderboard' && method === 'GET') {
     const s = await loadSettings(env.DB);
     if (!s.leaderboardEnabled) return json({ ok: true, enabled: false, rows: [] });
-    return json({ ok: true, enabled: true, rows: await getLeaderboard(env.DB, 50) });
+    const g = url.searchParams.get('game') ?? 'wordduel';
+    if (!isGameId(g)) return apiError(400, 'invalid_game', 'Unknown game.');
+    return json({ ok: true, enabled: true, game: g, rows: await getLeaderboard(env.DB, 50, g) });
   }
 
   if (path === '/api/music' && method === 'GET') {
@@ -97,8 +100,11 @@ async function createRoom(req: Request, env: Env): Promise<Response> {
   const id = await readIdentity(req, env);
   if (id.error) return id.error;
   const { b, settings, nickname, avatar } = id;
-  if (settings.maintenanceMode) return apiError(503, 'maintenance', 'WordDuel is in maintenance mode. Please try again soon.');
+  if (settings.maintenanceMode) return apiError(503, 'maintenance', 'Games are in maintenance mode. Please try again soon.');
   if ((await countActiveRooms(env.DB)) >= settings.maxActiveRooms) return apiError(503, 'rooms_full', 'The server is busy right now. Please try again in a few minutes.');
+  const gameRaw = (b as { game?: unknown }).game ?? 'wordduel';
+  if (!isGameId(gameRaw)) return apiError(400, 'invalid_game', 'Pick one of the games.');
+  const game = gameRaw;
   const custom = validateCustomCode((b as { customCode?: unknown }).customCode);
   if (!custom.ok) return apiError(400, 'invalid_code', custom.message);
   const now = Date.now();
@@ -107,16 +113,16 @@ async function createRoom(req: Request, env: Env): Promise<Response> {
   let code = '';
   if (custom.value) {
     await releaseClosedCode(env.DB, custom.value, now);
-    if (!(await createRoomRows(env.DB, { code: custom.value, matchId, creatorId: guest.id, nickname, now })))
+    if (!(await createRoomRows(env.DB, { code: custom.value, matchId, creatorId: guest.id, nickname, now, game })))
       return apiError(409, 'code_taken', 'That room code is already in use. Please choose another one.');
     code = custom.value;
   }
   for (let i = 0; i < 5 && !code; i++) {
     const candidate = randomRoomCode();
-    if (await createRoomRows(env.DB, { code: candidate, matchId, creatorId: guest.id, nickname, now })) { code = candidate; break; }
+    if (await createRoomRows(env.DB, { code: candidate, matchId, creatorId: guest.id, nickname, now, game })) { code = candidate; break; }
   }
   if (!code) return apiError(500, 'code_generation_failed', 'Could not create a room. Try again.');
-  const res = await doCall(env, code, '/init', { code, matchId, player: { id: guest.id, nickname, avatar }, settings });
+  const res = await doCall(env, code, '/init', { code, matchId, player: { id: guest.id, nickname, avatar }, settings, game });
   if (res.status !== 200) {
     await setRoomStatus(env.DB, code, 'closed', now);
     return apiError(500, 'room_init_failed', 'Could not start the room. Try again.');

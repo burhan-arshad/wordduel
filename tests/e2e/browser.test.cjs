@@ -51,7 +51,8 @@ async function noHScroll(page, label) {
       const added = await adminCall('POST', '/music/youtube', { links: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ\nhttps://youtu.be/abcdefghijk', categoryId: cats.categories[0].id });
       assert.equal(added.added, 2);
       await A.goto('/');
-      await A.getByRole('button', { name: 'Create room' }).waitFor();
+      await A.locator('.gamecard[data-game="wordduel"]').waitFor();
+      assert.equal(await A.locator('.gamecard').count(), 5, 'five games on the hub');
       assert.match(await A.locator('.logo .mark').innerText(), /WordDuel/);
       await shot(A, '01-home');
       await noEmoji(A, 'home');
@@ -61,7 +62,7 @@ async function noHScroll(page, label) {
     });
 
     await step('player A creates a room (nickname + avatar) and sees a code and invite link', async () => {
-      await A.getByRole('button', { name: 'Create room' }).click();
+      await A.locator('.gamecard[data-game="wordduel"]').click();
       await noHScroll(A, 'create');
       assert.equal(await A.locator('.avatars button svg').count(), 12, '12 svg avatars');
       await noEmoji(A, 'create');
@@ -399,14 +400,14 @@ async function noHScroll(page, label) {
     await step('custom room code: creator picks a code, it is used; duplicate and invalid codes show clear errors', async () => {
       const C = await ctx('Pixel 5');
       await C.goto('/');
-      await C.getByRole('button', { name: 'Create room' }).click();
+      await C.locator('.gamecard[data-game="wordduel"]').click();
       await C.fill('#nick', 'Carol');
       await C.fill('#customcode', 'duel42');
       await C.getByRole('button', { name: 'Create room' }).last().click();
       await C.locator('text=DUEL42').first().waitFor();
       const D2 = await ctx('Pixel 5');
       await D2.goto('/');
-      await D2.getByRole('button', { name: 'Create room' }).click();
+      await D2.locator('.gamecard[data-game="wordduel"]').click();
       await D2.fill('#nick', 'Dan');
       await D2.fill('#customcode', 'DUEL42');
       await D2.getByRole('button', { name: 'Create room' }).last().click();
@@ -454,6 +455,162 @@ async function noHScroll(page, label) {
       await noHScroll(D, 'admin music');
       await noHScroll(D, 'admin');
       await D.context().close();
+    });
+
+    // ------------------------------------------------------------------ the four extra games, on an iPhone 11 Pro sized screen
+    const PHONE = { width: 375, height: 635 };
+    const duo = async (game, nameA, nameB) => {
+      const P = await ctx('Pixel 5'), Q = await ctx('iPhone 13');
+      for (const x of [P, Q]) await x.setViewportSize(PHONE);
+      await P.goto('/');
+      await P.locator(`.gamecard[data-game="${game}"]`).click();
+      await P.fill('#nick', nameA);
+      await P.getByRole('button', { name: 'Create room', exact: true }).click();
+      await P.locator('.roomcode .big').waitFor();
+      const c = (await P.locator('.roomcode .big').innerText()).trim();
+      await Q.goto(`/?room=${c}`);
+      await Q.fill('#nick', nameB);
+      await Q.getByRole('button', { name: 'Join room', exact: true }).click();
+      await Q.locator('.roomcode .big').waitFor();
+      await P.locator('.pcard .nm', { hasText: nameB }).waitFor();
+      assert.ok((await P.locator('.rules').innerText()).length > 40, 'rules are shown in the lobby');
+      await P.getByRole('button', { name: /ready/i }).click();
+      await Q.getByRole('button', { name: /ready/i }).click();
+      return [P, Q, c];
+    };
+    const fits = async (page, label) => {
+      const f = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: window.innerHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+      assert.ok(f.sh <= f.ih + 1, `${label} should fit 375x635 without scrolling (scrollHeight ${f.sh} > ${f.ih})`);
+      assert.ok(f.sw <= f.iw + 1, `${label} has horizontal overflow`);
+    };
+    const whoseTurn = async (pages, sel = '.turnbar.mine') => {
+      for (let i = 0; i < 100; i++) {
+        for (const x of pages) if (await x.locator(sel).count()) return x;
+        await pages[0].waitForTimeout(100);
+      }
+      throw new Error('nobody has the turn');
+    };
+
+    await step('Connect Four: two phones play to a win, the board fits the screen, the winner is ranked on the Connect Four leaderboard', async () => {
+      const [P, Q] = await duo('connect4', 'Cora', 'Dev');
+      await P.locator('.c4board').waitFor(); await Q.locator('.c4board').waitFor();
+      await fits(P, 'connect four'); await fits(Q, 'connect four');
+      await shot(P, '20-connect4');
+      let mover = await whoseTurn([P, Q]);
+      const winner = mover;
+      const other = mover === P ? Q : P;
+      for (let i = 0; i < 3; i++) {
+        await mover.locator('.c4col[data-col="0"]').click();
+        await other.locator('.turnbar.mine').waitFor();
+        assert.equal(await other.locator('#turnFlash.go').count(), 1, 'turn alert');
+        await other.locator('.c4col[data-col="1"]').click();
+        await mover.locator('.turnbar.mine').waitFor();
+      }
+      await mover.locator('.c4col[data-col="0"]').click();
+      await winner.locator('h1', { hasText: 'You won!' }).waitFor();
+      await other.locator('h1', { hasText: 'wins!' }).waitFor();
+      assert.match(await other.locator('.winner').innerText(), /connected four/i);
+      await shot(winner, '21-connect4-result');
+      // rematch starts straight away
+      await winner.getByRole('button', { name: 'Play again' }).click();
+      await other.getByRole('button', { name: 'Play again' }).click();
+      await P.locator('.c4board').waitFor();
+      assert.equal(await P.locator('.c4cell.p0, .c4cell.p1').count(), 0, 'fresh board');
+      // leaderboard tab for this game
+      const LB = await ctx('Pixel 5');
+      await LB.goto('/');
+      await LB.getByRole('button', { name: 'Leaderboard' }).click();
+      await LB.getByRole('tab', { name: 'Connect Four' }).click();
+      await LB.locator('tbody tr').first().waitFor();
+      const wname = winner === P ? 'Cora' : 'Dev';
+      assert.match(await LB.locator('tbody tr').first().innerText(), new RegExp(wname));
+      await LB.context().close();
+      await P.context().close(); await Q.context().close();
+    });
+
+    await step('Word Chain: letter rule enforced, words appear for both, give up ends the match', async () => {
+      const [P, Q] = await duo('chain', 'Cleo', 'Dara');
+      await P.locator('.chainneed').waitFor(); await Q.locator('.chainneed').waitFor();
+      await fits(P, 'word chain'); await fits(Q, 'word chain');
+      const mover = await whoseTurn([P, Q]);
+      const other = mover === P ? Q : P;
+      const need = (await mover.locator('.chainneed').innerText()).trim();
+      assert.equal((await other.locator('.chainneed').innerText()).trim(), need);
+      await mover.fill('.chaininput', need === 'T' ? 'apple' : 'tiger');
+      await mover.keyboard.press('Enter');
+      await mover.locator('.toast', { hasText: `must start with ${need}` }).waitFor();
+      await mover.fill('.chaininput', `${need.toLowerCase()}are`);
+      await mover.keyboard.press('Enter');
+      await other.locator('.chainword', { hasText: `${need}ARE` }).waitFor();
+      await other.locator('.turnbar.mine').waitFor();
+      assert.match(await other.locator('.turnbar').innerText(), /starting with E/);
+      await shot(other, '22-chain');
+      await other.fill('.chaininput', 'element');
+      await other.keyboard.press('Enter');
+      await mover.locator('.chainword', { hasText: 'ELEMENT' }).waitFor();
+      await mover.locator('.turnbar.mine').waitFor();
+      mover.on('dialog', (d) => d.accept());
+      await mover.getByRole('button', { name: 'Give up' }).click();
+      await other.locator('h1', { hasText: 'You won!' }).waitFor();
+      await mover.locator('h1', { hasText: 'wins!' }).waitFor();
+      await P.context().close(); await Q.context().close();
+    });
+
+    await step('Tug of War: countdown, tapping pulls the rope, the better tapper wins two rounds', async () => {
+      const [P, Q] = await duo('tug', 'Tess', 'Tom');
+      await P.locator('.pullbtn').waitFor(); await Q.locator('.pullbtn').waitFor();
+      await fits(P, 'tug of war'); await fits(Q, 'tug of war');
+      await P.locator('.tugbig.count').waitFor();
+      await shot(P, '23-tug-countdown');
+      let won = false;
+      for (let i = 0; i < 400 && !won; i++) {
+        if (await P.locator('.tugbig.go').count()) {
+          await P.locator('.pullbtn').click({ delay: 0, force: true });
+          if (i % 5 === 0) await Q.locator('.pullbtn').click({ force: true }); // the other player taps slowly
+        }
+        await P.waitForTimeout(40);
+        won = (await P.locator('h1', { hasText: 'You won!' }).count()) > 0;
+      }
+      assert.ok(won, 'Tess wins the tug of war');
+      await Q.locator('h1', { hasText: 'Tess wins!' }).waitFor();
+      assert.match(await Q.locator('.winner').innerText(), /tug of war/i);
+      await shot(P, '24-tug-result');
+      await P.context().close(); await Q.context().close();
+    });
+
+    await step('Draw and Guess: the drawing reaches the guesser, the word stays secret, a right guess scores and roles swap', async () => {
+      const [P, Q] = await duo('draw', 'Dina', 'Ravi');
+      await P.locator('.drawcanvas').waitFor(); await Q.locator('.drawcanvas').waitFor();
+      await fits(P, 'draw (first view)'); await fits(Q, 'draw (first view)');
+      const drawer = (await P.locator('.turnbar', { hasText: 'Draw this' }).count()) ? P : Q;
+      const guesser = drawer === P ? Q : P;
+      const word = (await drawer.locator('.turnbar').innerText()).replace('Draw this:', '').trim();
+      assert.ok(word.length >= 2);
+      assert.ok(!(await guesser.locator('body').innerText()).toUpperCase().includes(`DRAW THIS: ${word}`), 'the guesser never sees the word');
+      assert.equal(await drawer.locator('.drawtools').isVisible(), true);
+      assert.equal(await guesser.locator('.drawtools').isVisible(), false);
+      const box = await drawer.locator('.drawcanvas').boundingBox();
+      await drawer.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+      await drawer.mouse.down();
+      for (let i = 1; i <= 12; i++) await drawer.mouse.move(box.x + box.width * (0.2 + i * 0.05), box.y + box.height * (0.3 + (i % 3) * 0.1));
+      await drawer.mouse.up();
+      const ink = () => guesser.evaluate(() => { const c = document.querySelector('.drawcanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 120 && d[i + 1] > 120) n++; return n; });
+      await guesser.waitForFunction(() => { const c = document.querySelector('.drawcanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] > 120 && d[i + 1] > 120) return true; return false; });
+      assert.ok((await ink()) > 20, 'strokes arrived on the guesser canvas');
+      await shot(guesser, '25-draw-guesser');
+      await shot(drawer, '26-draw-drawer');
+      await fits(drawer, 'draw (drawer)'); await fits(guesser, 'draw (guesser)');
+      await guesser.fill('input[aria-label="Your guess"]', 'definitely wrong');
+      await guesser.keyboard.press('Enter');
+      await drawer.locator('.wrongchips .chip', { hasText: 'definitely wrong' }).waitFor();
+      await guesser.fill('input[aria-label="Your guess"]', word.toLowerCase());
+      await guesser.keyboard.press('Enter');
+      await guesser.locator('.drawreveal .revword', { hasText: word }).waitFor();
+      assert.match(await guesser.locator('.drawreveal').innerText(), /\+\d+ points/);
+      // after the short reveal the other player becomes the drawer
+      await guesser.locator('.turnbar', { hasText: 'Draw this' }).waitFor({ timeout: 12000 });
+      await drawer.locator('.turnbar', { hasText: 'is drawing' }).waitFor();
+      await P.context().close(); await Q.context().close();
     });
   } catch (e) {
     console.error('\nStopped at first failure:', e.message);

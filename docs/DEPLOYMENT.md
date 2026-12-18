@@ -33,6 +33,8 @@ Open `/admin/` first: a red notice above the form names the problem if one of th
 | Nothing changes after editing `.dev.vars` | Stop `wrangler dev` (Ctrl+C) and start it again; `.dev.vars` is read at start-up. |
 | `npm run doctor` | Checks `.dev.vars` and `wrangler.jsonc` and prints exactly what to fix. |
 
+> **Updating an existing deployment (multi-game version):** after `git push`, run `npx wrangler d1 migrations apply wordduel-db --remote` once more (migration `0002_games.sql`). Keep your real `database_id` in `wrangler.jsonc`. Locally use `--local`.
+
 ## 1. One-time production setup
 ```bash
 npx wrangler login

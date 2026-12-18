@@ -7,6 +7,7 @@ import { findGuestIdByToken } from '../database/players';
 import { insertChat, insertRematch, markMatchStarted, persistMatch, setMatchPlayer2 } from '../database/matches';
 import { setRoomStatus } from '../database/rooms';
 import { RateLimiter } from '../utils/rateLimit';
+import { miniAction, miniDeadline, miniTick, miniView, isGameId, type MiniOutcome } from '../game/games';
 
 const IDLE_TTL_MS = 2 * 60 * 60 * 1000; // close rooms idle for 2 hours
 const PURGE_AFTER_MS = 10 * 60 * 1000; // delete storage 10 minutes after closing
@@ -28,11 +29,15 @@ export class GameRoom {
   private general = new RateLimiter(40, 10_000);
   private chatLimiter = new RateLimiter(5, 10_000);
   private authLimiter = new RateLimiter(10, 60_000);
+  // Tug of War taps and drawing strokes are frequent but tiny, so they get their own (larger) budget.
+  private mgLimiter = new RateLimiter(90, 5_000);
+  private lastSave = 0;
   private tracks: { at: number; list: TrackRef[] } | null = null;
 
   constructor(private ctx: DurableObjectState, private env: Env) {
     this.ctx.blockConcurrencyWhile(async () => {
       this.state = (await this.ctx.storage.get<RoomState>('room')) ?? null;
+      if (this.state && !this.state.game) { this.state.game = 'wordduel'; this.state.mg = null; } // rooms saved before multi-game support
     });
   }
 
@@ -44,9 +49,9 @@ export class GameRoom {
     try {
       if (url.pathname === '/ws') return this.upgrade(request);
       if (request.method === 'POST' && url.pathname === '/init') {
-        const b = (await request.json()) as { code: string; matchId: string; player: Guest; settings: RoomState['settings'] };
+        const b = (await request.json()) as { code: string; matchId: string; player: Guest; settings: RoomState['settings']; game?: string };
         if (this.state) return this.reply({ ok: false, code: 'exists' }, 409);
-        this.state = E.createRoom({ code: b.code, matchId: b.matchId, creator: b.player, settings: b.settings, now });
+        this.state = E.createRoom({ code: b.code, matchId: b.matchId, creator: b.player, settings: b.settings, now, game: isGameId(b.game) ? b.game : 'wordduel' });
         await this.save();
         return this.reply({ ok: true, seat: 0 });
       }
@@ -110,7 +115,7 @@ export class GameRoom {
       return this.handleAuth(ws, att, msg);
     }
     if (!this.state) return ws.close(4404, 'room gone');
-    if (!this.general.allow(att.guestId!)) return this.sendErr(ws, 'rate_limited', 'Slow down a little.');
+    if (!(msg.t === 'mg' ? this.mgLimiter : this.general).allow(att.guestId!)) return this.sendErr(ws, 'rate_limited', 'Slow down a little.');
     // Re-derive the seat from the verified guest id on every message (never trust the client).
     const seat = E.seatOf(this.state, att.guestId!);
     if (seat < 0) return ws.close(4403, 'not a member');
@@ -156,6 +161,11 @@ export class GameRoom {
       await this.close('idle timeout');
       return;
     }
+    const tick = miniTick(s, now);
+    if (tick.changed) {
+      await this.save(false);
+      await this.afterMini(tick, now);
+    }
     if (expired.length) {
       await this.save(false);
       await this.broadcast();
@@ -198,8 +208,14 @@ export class GameRoom {
       case 'ready': {
         const res = E.setReady(s, seat, msg.ready === true, now);
         if (!res.ok) return this.fail(ws, res);
+        if (res.started && s.game !== 'wordduel') { // mini games have no secret-word step: they start right away
+          await this.d1(() => markMatchStarted(this.env.DB, s));
+          await this.d1(() => setRoomStatus(this.env.DB, s.code, 'playing', now));
+        }
         await this.save();
-        return this.broadcast();
+        await this.broadcast();
+        if (res.started && s.game !== 'wordduel') this.sendAll({ t: 'event', kind: 'match_started', turn: s.turn });
+        return;
       }
 
       case 'word': {
@@ -302,23 +318,48 @@ export class GameRoom {
         return;
       }
 
+      case 'mg': {
+        const out = miniAction(s, seat, msg as { a?: unknown }, now);
+        if ('ok' in out) return this.fail(ws, out);
+        if (out.relay) this.send(out.relay.to, out.relay.payload);
+        if (out.light) {
+          for (const i of [0, 1]) this.send(i, { t: 'mgv', mini: miniView(s, i, now) });
+          if (now - this.lastSave > 1500) await this.save(false);
+        } else if (out.changed) {
+          await this.save();
+          await this.afterMini(out, now);
+        } else if (out.relay && now - this.lastSave > 2000) await this.save(false); // strokes: persist now and then
+        return;
+      }
+
       case 'play_again': {
         const newId = crypto.randomUUID();
         const res = E.playAgain(s, seat, newId, now);
         if (!res.ok) return this.fail(ws, res);
         if (res.restarted) {
           await this.d1(() => insertRematch(this.env.DB, s, now));
-          await this.d1(() => setRoomStatus(this.env.DB, s.code, 'waiting', now, newId));
+          if (s.game === 'wordduel') await this.d1(() => setRoomStatus(this.env.DB, s.code, 'waiting', now, newId));
+          else {
+            await this.d1(() => markMatchStarted(this.env.DB, s));
+            await this.d1(() => setRoomStatus(this.env.DB, s.code, 'playing', now, newId));
+          }
         }
         await this.save();
         await this.broadcast();
-        if (res.restarted) this.sendAll({ t: 'event', kind: 'rematch' });
+        if (res.restarted) this.sendAll({ t: 'event', kind: 'rematch', game: s.game });
         return;
       }
 
       default:
         return this.sendErr(ws, 'unknown_type', 'Unknown message type.');
     }
+  }
+
+  /** Common tail for anything a mini game did to the state: tell the players, then record the result if it ended. */
+  private async afterMini(out: MiniOutcome, now: number): Promise<void> {
+    await this.broadcast();
+    for (const ev of out.events) this.sendAll({ t: 'event', kind: 'mg', ev });
+    if (out.finished) await this.onFinished(now);
   }
 
   private async onFinished(now: number): Promise<void> {
@@ -349,7 +390,7 @@ export class GameRoom {
     const connected = this.connected();
     return {
       ok: true,
-      code: s.code, matchId: s.matchId, phase: s.phase, closed: s.closed, closedReason: s.closedReason,
+      code: s.code, game: s.game, matchId: s.matchId, phase: s.phase, closed: s.closed, closedReason: s.closedReason,
       createdAt: s.createdAt, startedAt: s.startedAt, lastActivity: s.lastActivity, turn: s.turn, turnNumber: s.turnNumber,
       players: s.players.map((p, i) => ({
         nickname: p.nickname, avatar: p.avatar, connected: connected[i], ready: p.ready, wordSubmitted: !!p.word,
@@ -443,6 +484,7 @@ export class GameRoom {
   }
 
   private async save(bumpAlarm = true): Promise<void> {
+    this.lastSave = Date.now();
     await this.ctx.storage.put('room', this.state);
     if (bumpAlarm) await this.reschedule();
   }
@@ -462,6 +504,8 @@ export class GameRoom {
     } else {
       for (const r of s.requests) if (r.status === 'pending' || r.status === 'accepted') times.push(r.expiresAt);
       times.push(s.lastActivity + IDLE_TTL_MS);
+      const d = miniDeadline(s);
+      if (d !== null) times.push(d);
     }
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;

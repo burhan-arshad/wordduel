@@ -89,3 +89,7 @@ The R2 bucket and MP3 upload were removed (music is YouTube-only). Chat is now a
 - The game screen is checked in the browser suite at 375 x 635 (iPhone 11 Pro with Safari toolbars): it must fit without vertical scrolling, with a hint on the board.
 - Synonym hints are free text up to 120 characters (letters, numbers, simple punctuation; no markup). Engine tests cover long sentences and rejection of leaks or markup.
 - Last run: 64 of 64 unit/integration, 21 of 21 browser checks. Not tested: a real iPhone.
+
+## Multi-game update (Connect Four, Draw & Guess, Tug of War, Word Chain)
+- Last run: 90 of 90 unit/integration tests and 25 of 25 browser checks pass. New coverage: pure mini-game engines (wins, draws, timeouts, tap-rate cap, drawing secrecy), per-game leaderboards, `wrong_game` guards, live drawing relay and reconnect over sockets, alarm-driven timers, old rooms loading as WordDuel, and Playwright runs of all four games on a 375x635 screen (no scrolling asserted).
+- Not tested: real Cloudflare (including the new D1 migration), real phones/Safari, touch drawing with a real finger, and tap-speed fairness on real hardware.

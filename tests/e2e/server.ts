@@ -20,7 +20,7 @@ export async function startServer(port = 0) {
   const toRequest = (req: http.IncomingMessage, body?: Buffer) => {
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
-    headers.set('cf-connecting-ip', String(req.socket.remoteAddress || '127.0.0.1').replace('::ffff:', '') + ':' + (env.ip));
+    headers.set('cf-connecting-ip', String(req.socket.remoteAddress || '127.0.0.1').replace('::ffff:', '') + ':' + (env.ip) + ':' + req.socket.remotePort);
     return new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body: body && body.length ? body : undefined });
   };
 

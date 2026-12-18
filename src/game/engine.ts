@@ -1,6 +1,7 @@
 // Pure, platform-independent WordDuel rules. The Durable Object is a thin shell around this module.
 // Everything here is server-authoritative: clients only ever send intents, never results.
 import type { Settings } from './settings';
+import { startMini, miniView, type GameId, type MiniState } from './games';
 
 export type Phase = 'lobby' | 'words' | 'playing' | 'finished' | 'closed';
 export type HintType = 'synonym' | 'letter';
@@ -64,6 +65,10 @@ export interface MusicState {
 
 export interface RoomState {
   code: string;
+  /** Which game this room plays. Rooms saved before multi-game support have no value: treat as 'wordduel'. */
+  game: GameId;
+  /** Live state of the mini games (null for WordDuel). */
+  mg: MiniState | null;
   matchId: string;
   phase: Phase;
   players: PlayerState[];
@@ -150,9 +155,9 @@ function touch(s: RoomState, now: number) {
 
 // ---------------------------------------------------------------- room lifecycle
 
-export function createRoom(a: { code: string; matchId: string; creator: Guest; settings: Settings; now: number }): RoomState {
+export function createRoom(a: { code: string; matchId: string; creator: Guest; settings: Settings; now: number; game?: GameId }): RoomState {
   return {
-    code: a.code, matchId: a.matchId, phase: 'lobby',
+    code: a.code, game: a.game ?? 'wordduel', mg: null, matchId: a.matchId, phase: 'lobby',
     players: [newPlayer(a.creator, a.now)],
     turn: 0, turnNumber: 0, settings: a.settings,
     requests: [], guessLog: [], chat: [],
@@ -183,7 +188,8 @@ export function setReady(s: RoomState, seat: number, ready: boolean, now: number
   s.players[seat].ready = ready;
   touch(s, now);
   if (s.players.length === 2 && s.players.every((p) => p.ready)) {
-    s.phase = 'words';
+    if (s.game === 'wordduel') s.phase = 'words';
+    else startMini(s, now);
     return { ok: true, started: true };
   }
   return { ok: true, started: false };
@@ -202,6 +208,7 @@ export function validateWord(raw: unknown, settings: Pick<Settings, 'minWordLeng
 
 /** Both words in => match starts. A word can be changed until the opponent has also locked in. */
 export function submitWord(s: RoomState, seat: number, raw: unknown, now: number, rand: () => number = Math.random): Result<{ started: boolean }> {
+  if (s.game !== 'wordduel') return fail('wrong_game', 'This room is not playing WordDuel.');
   if (s.phase !== 'words') return fail('bad_phase', s.phase === 'playing' ? 'The match already started; words are locked.' : 'Not ready for words yet.');
   const v = validateWord(raw, s.settings);
   if (!v.ok) return v;
@@ -220,6 +227,7 @@ export function submitWord(s: RoomState, seat: number, raw: unknown, now: number
 // ---------------------------------------------------------------- guessing
 
 export function guess(s: RoomState, seat: number, raw: unknown, now: number): Result<{ letter: string; hit: boolean; positions: number[]; finished: boolean; winner: number | null }> {
+  if (s.game !== 'wordduel') return fail('wrong_game', 'This room is not playing WordDuel.');
   if (s.phase === 'finished' || s.phase === 'closed') return fail('match_over', 'The match is already over.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The match has not started.');
   if (typeof raw !== 'string' || raw.length !== 1) return fail('invalid_guess', 'Guess exactly one letter.');
@@ -257,6 +265,7 @@ function finish(s: RoomState, winner: number, now: number) {
 // ---------------------------------------------------------------- hints
 
 export function requestHint(s: RoomState, seat: number, type: unknown, now: number, id: string): Result<{ request: HintRequest }> {
+  if (s.game !== 'wordduel') return fail('wrong_game', 'Hints are only part of WordDuel.');
   if (s.phase !== 'playing') return fail('bad_phase', 'Hints are only available during a match.');
   if (type !== 'synonym' && type !== 'letter') return fail('invalid_type', 'Unknown hint type.');
   expireHints(s, now);
@@ -479,6 +488,11 @@ export function playAgain(s: RoomState, seat: number, newMatchId: string, now: n
   touch(s, now);
   if (s.players.length === 2 && s.players.every((p) => p.playAgain)) {
     s.matchId = newMatchId;
+    if (s.game !== 'wordduel') {
+      s.requests = []; s.guessLog = [];
+      startMini(s, now);
+      return { ok: true, restarted: true };
+    }
     s.phase = 'words';
     s.turn = 0;
     s.turnNumber = 0;
@@ -549,6 +563,8 @@ export function snapshotFor(s: RoomState, seat: number, connected: boolean[], no
   // A second open incoming request (other type) is delivered after the first completes; keep the API simple.
   return {
     code: s.code,
+    game: s.game,
+    mini: miniView(s, seat, now),
     matchId: s.matchId,
     phase: s.phase,
     closed: s.closed,
@@ -585,7 +601,8 @@ export function snapshotFor(s: RoomState, seat: number, connected: boolean[], no
     result: over
       ? {
           winner: s.winner,
-          words: reveal ? s.players.map((p) => p.word) : null,
+          words: reveal && s.game === 'wordduel' ? s.players.map((p) => p.word) : null,
+          summary: s.mg?.summary ?? null,
           durationSeconds: matchDurationSeconds(s),
           players: s.players.map((p) => ({
             nickname: p.nickname, avatar: p.avatar, attempts: p.attempts, correct: p.correct, wrong: p.wrong,

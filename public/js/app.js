@@ -4,6 +4,7 @@ import { h, icon, ls, toast, fmtTime } from './ui.js';
 import { avatar, AVATAR_NAMES } from './avatars.js';
 import { sfx, setSfxEnabled, isSfxMuted, setSfxMuted } from './sound.js';
 import { music, ytIdOf } from './music.js';
+import { GAME_META, createGames } from './games.js';
 
 const S = {
   cfg: null,
@@ -22,6 +23,8 @@ window.__wd = S; // handy for debugging; contains no secrets beyond what the UI 
 
 const app = document.getElementById('app');
 const $ = (id) => document.getElementById(id);
+const G = createGames({ S, show, send, toast, sfx, avatar, fmtTime, leaveRoom, feedbackCard });
+const GAME_ORDER = ['wordduel', 'connect4', 'draw', 'tug', 'chain'];
 
 // ---------------------------------------------------------------- api helpers
 async function api(path, body) {
@@ -60,6 +63,14 @@ function logo(sub) {
     sub ? h('div', { class: 'tag' }, sub) : null);
 }
 
+function gameCard(id) {
+  const g = GAME_META[id];
+  return h('button', { class: `gamecard g-${id}`, type: 'button', 'data-game': id, disabled: !!S.cfg?.maintenanceMode, onclick: () => screenCreate(id) },
+    h('span', { class: 'gcic' }, icon(g.icon)),
+    h('span', { class: 'gctx' }, h('b', {}, g.name), h('span', { class: 'sub' }, g.tagline)),
+    h('span', { class: 'chip gctag' }, g.tag));
+}
+
 function screenHome() {
   closeAllOverlays();
   const maint = S.cfg?.maintenanceMode;
@@ -67,11 +78,12 @@ function screenHome() {
     ? h('button', { class: 'btn good block', onclick: () => resume() }, icon('log-in'), `Rejoin room ${S.code}`)
     : null;
   const el = h('div', {},
-    logo('Two players. Two secret words. One winner.'),
-    maint ? h('div', { class: 'note' }, 'WordDuel is in maintenance mode. New rooms are paused for a moment.') : null,
+    logo('Pick a game, send the link to a friend and play.'),
+    maint ? h('div', { class: 'note' }, 'Games are in maintenance mode. New rooms are paused for a moment.') : null,
     h('div', { class: 'stack' },
       rejoin,
-      h('button', { class: 'btn primary block', disabled: maint, onclick: () => screenCreate() }, icon('plus'), 'Create room'),
+      h('h2', { class: 'hubtitle' }, 'Choose a game'),
+      h('div', { class: 'gamegrid' }, ...GAME_ORDER.map(gameCard)),
       h('button', { class: 'btn block', onclick: () => screenJoin() }, icon('log-in'), 'Join with a code'),
       h('div', { class: 'row tri' },
         h('button', { class: 'btn grow', onclick: () => screenLeaderboard() }, icon('trophy'), 'Leaderboard'),
@@ -80,10 +92,10 @@ function screenHome() {
     h('div', { class: 'card howto' },
       h('h2', {}, 'How it works'),
       h('ol', { class: 'steps' },
-        h('li', {}, 'Create a room and send the link to a friend.'),
-        h('li', {}, 'Each of you secretly picks a word.'),
-        h('li', {}, 'Take turns guessing one letter of the other’s word.'),
-        h('li', {}, 'Stuck? Ask your opponent for a hint - they decide what to give you.'))),
+        h('li', {}, 'Pick a game and create a room.'),
+        h('li', {}, 'Send the invite link to a friend.'),
+        h('li', {}, 'Both press Ready and play.'),
+        h('li', {}, 'Chat and listen to music together while you play.'))),
     h('button', { class: 'devcard', onclick: () => screenCredits() },
       h('span', { class: 'devic' }, icon('heart')),
       h('span', { class: 'devtx' }, h('span', { class: 'sub' }, 'Developed with passion by'), h('b', {}, 'Burhan')),
@@ -126,17 +138,24 @@ function identityForm({ title, submitLabel, withCode, withCustomCode, prefillCod
   return h('div', { class: 'stack' }, backBar(title), h('div', { class: 'card' }, form));
 }
 
-function screenCreate() {
-  show('create', identityForm({
-    title: 'Create room', submitLabel: 'Create room', withCustomCode: true,
+function rulesCard(game) {
+  const g = GAME_META[game] || GAME_META.wordduel;
+  return h('div', { class: 'card rules' }, h('h2', {}, `How to play ${g.name}`), h('ul', {}, ...g.rules.map((r) => h('li', {}, r))));
+}
+
+function screenCreate(game = 'wordduel') {
+  const form = identityForm({
+    title: `${GAME_META[game].name}`, submitLabel: 'Create room', withCustomCode: true,
     onSubmit: async ({ nickname, avatar, customCode }) => {
-      const r = await api('/api/rooms', { nickname, avatar, token: S.token, customCode: (customCode || '').trim() });
+      const r = await api('/api/rooms', { nickname, avatar, token: S.token, customCode: (customCode || '').trim(), game });
       if (!r.ok) return r;
       rememberIdentity(r, nickname, avatar);
       enterRoom(r.code);
       return r;
     },
-  }));
+  });
+  form.append(rulesCard(game));
+  show('create', form);
 }
 
 function screenJoin(prefill) {
@@ -162,33 +181,36 @@ function screenLoading(text) {
   show('loading', h('div', { class: 'center', style: 'margin:auto' }, h('div', { class: 'pulse bigic' }, icon('zap')), h('p', { class: 'sub' }, text)));
 }
 
-async function screenLeaderboard() {
+async function screenLeaderboard(game = 'wordduel') {
   const body = h('div', { class: 'stack' }, h('div', { class: 'sub center' }, 'Loading…'));
-  show('leaderboard', h('div', { class: 'stack' }, backBar('Leaderboard'), body));
-  const r = await api('/api/leaderboard');
+  const tabs = h('div', { class: 'lbtabs', role: 'tablist' }, ...GAME_ORDER.map((id) => h('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': String(id === game), onclick: () => screenLeaderboard(id) }, GAME_META[id].name)));
+  show('leaderboard', h('div', { class: 'stack' }, backBar('Leaderboard'), tabs, body));
+  const r = await api(`/api/leaderboard?game=${game}`);
   if (S.screen !== 'leaderboard') return;
   if (!r.ok) { body.replaceChildren(h('div', { class: 'error' }, r.message || 'Could not load.')); return; }
   if (!r.enabled) { body.replaceChildren(h('div', { class: 'note' }, 'The leaderboard is turned off right now.')); return; }
+  const wd = game === 'wordduel';
   const rows = r.rows.map((p, i) => h('tr', {},
-    h('td', { class: 'rank' }, p.best_attempts == null ? '-' : String(i + 1)),
+    h('td', { class: 'rank' }, wd && p.best_attempts == null ? '-' : String(i + 1)),
     h('td', {}, h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, avatar(p.avatar, 26), p.nickname)),
     h('td', {}, String(p.played)), h('td', {}, String(p.wins)), h('td', {}, String(p.losses)),
-    h('td', {}, p.best_attempts ?? '-'), h('td', {}, p.avg_attempts ?? '-'), h('td', {}, `${p.win_pct}%`)));
+    ...(wd ? [h('td', {}, p.best_attempts ?? '-'), h('td', {}, p.avg_attempts ?? '-')] : []), h('td', {}, `${p.win_pct}%`)));
+  const heads = wd ? ['#', 'Player', 'Played', 'Wins', 'Losses', 'Best', 'Avg', 'Win %'] : ['#', 'Player', 'Played', 'Wins', 'Losses', 'Win %'];
   body.replaceChildren(
     r.rows.length
-      ? h('div', { class: 'tablewrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, ...['#', 'Player', 'Played', 'Wins', 'Losses', 'Best', 'Avg', 'Win %'].map((t) => h('th', {}, t)))),
-        h('tbody', {}, ...rows)))
+      ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...heads.map((t) => h('th', {}, t)))), h('tbody', {}, ...rows)))
       : h('div', { class: 'note' }, 'No finished matches yet. Be the first on the board!'),
-    h('div', { class: 'note' }, 'Ranked by fewest attempts in a won match; ties go to more wins, then the faster win. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'));
+    h('div', { class: 'note' }, wd
+      ? 'Ranked by fewest attempts in a won match; ties go to more wins, then the faster win. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'
+      : 'Ranked by wins, then win rate. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'));
 }
 
 function screenAbout() {
   show('about', h('div', { class: 'stack' }, backBar('About'),
     h('div', { class: 'card stack' },
       h('h2', {}, 'WordDuel'),
-      h('p', { class: 'sub' }, 'A free, real-time word guessing duel for two. Pick a secret word, guess your friend’s letter by letter, ask for hints, chat, and listen to the same music together.'),
-      h('p', { class: 'sub' }, 'Ranked by fewest attempts in a won match. No sign-up - just share a room link.')),
+      h('p', { class: 'sub' }, 'Free real-time games for two: WordDuel, Connect Four, Draw & Guess, Tug of War and Word Chain. Chat and listen to the same music while you play.'),
+      h('p', { class: 'sub' }, 'No sign-up - just pick a game and share a room link.')),
     h('button', { class: 'btn block', onclick: () => screenCredits() }, icon('heart'), 'Credits')));
 }
 
@@ -212,7 +234,7 @@ function screenCredits() {
 
 // ---------------------------------------------------------------- websocket
 function enterRoom(code) {
-  S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null; $('dock').dataset.built = '';
+  S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null; S.screenGame = null; S.onDrawMsg = null; $('dock').dataset.built = '';
   S.acked.clear(); S.responding.clear();
   screenLoading('Entering the room…');
   connect(code);
@@ -307,6 +329,8 @@ function onMessage(m) {
       onState(m.state);
       break;
     case 'event': onEvent(m); break;
+    case 'mgv': if (S.st && m.mini) { S.st.mini = m.mini; S.update?.(S.st); } break; // light update (tug taps)
+    case 'mgd': S.onDrawMsg?.(m); break; // live drawing data
     case 'chat': addChat(m.message); break;
     case 'pong': S.clockOffset = m.serverNow - (Date.now() + m.clientTs) / 2; break;
     case 'auth_failed': leaveRoom(m.message || 'Could not join the room.'); break;
@@ -330,8 +354,10 @@ function onState(st) {
   clearTimeout(S.pendingTimer);
   if (S.lastMatch !== st.matchId) { S.lastMatch = st.matchId; S.acked.clear(); S.responding.clear(); }
   const want = { lobby: 'lobby', words: 'words', playing: 'game', finished: 'result', closed: 'closed' }[st.phase];
-  if (S.screen !== want) {
-    ({ lobby: screenLobby, words: screenWords, game: screenGame, result: screenResult, closed: screenClosed }[want])();
+  const wd = st.game === 'wordduel';
+  if (S.screen !== want || S.screenGame !== st.game) {
+    S.screenGame = st.game;
+    ({ lobby: screenLobby, words: screenWords, game: wd ? screenGame : G.screens[st.game], result: wd ? screenResult : G.result, closed: screenClosed }[want])();
   }
   S.update?.(st);
   renderHintDock(st);
@@ -339,7 +365,7 @@ function onState(st) {
   refreshPanel();
   music.sync(st.music, S.clockOffset, st.serverNow, st.settings?.musicEnabled !== false);
   const myTurn = st.turn === st.seat;
-  if (st.phase === 'playing' && myTurn && S.lastTurn !== true) notifyTurn();
+  if (st.phase === 'playing' && myTurn && S.lastTurn !== true && !S.mutedTurn) notifyTurn();
   S.lastTurn = st.phase === 'playing' ? myTurn : null;
 }
 
@@ -385,7 +411,8 @@ function onEvent(m) {
     case 'hint_expired': if (!m.incoming) toast('Your hint request expired. You can ask again.', 'warn'); break;
     case 'hint_cancelled': break;
     case 'finished': (st && m.winner === st.seat ? sfx.win : sfx.lose)(); break;
-    case 'rematch': toast('Rematch! Choose new secret words.', 'good'); break;
+    case 'rematch': toast(m.game && m.game !== 'wordduel' ? 'Rematch! Good luck!' : 'Rematch! Choose new secret words.', 'good'); break;
+    case 'mg': G.onEvent(m.ev, st); break;
     case 'room_closed': toast('This room was closed.', 'warn', 4000); break;
     default: break;
   }
@@ -416,17 +443,17 @@ function screenLobby() {
   } });
   const copy = h('button', { class: 'btn icon', 'aria-label': 'Copy invite link', onclick: async () => {
     try {
-      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'WordDuel', text: 'Join my WordDuel room!', url: invite.value });
+      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'WordDuel', text: `Join my ${GAME_META[S.st?.game || 'wordduel'].name} room!`, url: invite.value });
       else { await navigator.clipboard.writeText(invite.value); toast('Invite link copied!', 'good'); }
     } catch { invite.select(); toast('Press copy to share the link.', 'warn'); }
   } }, icon('copy'));
   const el = h('div', { class: 'stack' },
     h('div', { class: 'topbar' },
       h('button', { class: 'btn ghost icon', 'aria-label': 'Leave room', onclick: () => leaveRoom() }, icon('home')),
-      h('h2', {}, 'Lobby')),
+      h('h2', {}, `Lobby · ${GAME_META[S.st?.game || 'wordduel'].name}`)),
     h('div', { class: 'card roomcode' }, h('div', { class: 'sub' }, 'Room code'), codeEl,
       h('div', { class: 'invite', style: 'margin-top:10px' }, invite, copy)),
-    playersEl, status, readyBtn);
+    playersEl, status, readyBtn, rulesCard(S.st?.game || 'wordduel'));
   show('lobby', el, (st) => {
     codeEl.textContent = st.code;
     invite.value = `${location.origin}/?room=${st.code}`;

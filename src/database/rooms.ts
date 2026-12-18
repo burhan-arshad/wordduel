@@ -7,14 +7,14 @@ export async function countActiveRooms(db: D1Database): Promise<number> {
 
 export async function createRoomRows(
   db: D1Database,
-  a: { code: string; matchId: string; creatorId: string; nickname: string; now: number },
+  a: { code: string; matchId: string; creatorId: string; nickname: string; now: number; game?: string },
 ): Promise<boolean> {
   try {
     await db.batch([
-      db.prepare("INSERT INTO rooms (code, match_id, creator_id, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'waiting', ?4, ?4)").bind(a.code, a.matchId, a.creatorId, a.now),
+      db.prepare("INSERT INTO rooms (code, match_id, creator_id, status, created_at, updated_at, game) VALUES (?1, ?2, ?3, 'waiting', ?4, ?4, ?5)").bind(a.code, a.matchId, a.creatorId, a.now, a.game ?? 'wordduel'),
       db
-        .prepare("INSERT INTO game_matches (id, room_code, player1_id, player1_nickname, status, created_at) VALUES (?1, ?2, ?3, ?4, 'waiting', ?5)")
-        .bind(a.matchId, a.code, a.creatorId, a.nickname, a.now),
+        .prepare("INSERT INTO game_matches (id, room_code, player1_id, player1_nickname, status, created_at, game) VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6)")
+        .bind(a.matchId, a.code, a.creatorId, a.nickname, a.now, a.game ?? 'wordduel'),
     ]);
     return true;
   } catch (e) {
@@ -30,7 +30,7 @@ export async function releaseClosedCode(db: D1Database, code: string, now: numbe
 }
 
 export async function getRoom(db: D1Database, code: string) {
-  return db.prepare('SELECT code, match_id, status, created_at FROM rooms WHERE code = ?1').bind(code).first<{ code: string; match_id: string; status: RoomStatus; created_at: number }>();
+  return db.prepare('SELECT code, match_id, status, created_at, game FROM rooms WHERE code = ?1').bind(code).first<{ code: string; match_id: string; status: RoomStatus; created_at: number; game: string }>();
 }
 
 export async function setRoomStatus(db: D1Database, code: string, status: RoomStatus, now: number, matchId?: string): Promise<void> {

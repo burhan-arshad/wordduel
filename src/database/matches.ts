@@ -4,10 +4,10 @@ import { matchDurationSeconds, type RoomState } from '../game/engine';
 export async function insertRematch(db: D1Database, s: RoomState, now: number): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO game_matches (id, room_code, player1_id, player2_id, player1_nickname, player2_nickname, status, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7)`,
+      `INSERT INTO game_matches (id, room_code, player1_id, player2_id, player1_nickname, player2_nickname, status, created_at, game)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7, ?8)`,
     )
-    .bind(s.matchId, s.code, s.players[0].id, s.players[1].id, s.players[0].nickname, s.players[1].nickname, now)
+    .bind(s.matchId, s.code, s.players[0].id, s.players[1].id, s.players[0].nickname, s.players[1].nickname, now, s.game)
     .run();
 }
 

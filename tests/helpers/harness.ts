@@ -2,7 +2,7 @@
 //  - D1 is emulated on node:sqlite (real SQLite engine, real migration file)
 //  - Durable Object storage / hibernatable WebSockets / alarms are small in-memory fakes
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import worker from '../../src/index';
@@ -45,7 +45,7 @@ class Stmt {
 export function createDb() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(readFileSync(join(root, 'migrations/0001_initial.sql'), 'utf8'));
+  for (const f of readdirSync(join(root, 'migrations')).filter((n) => n.endsWith('.sql')).sort()) sqlite.exec(readFileSync(join(root, 'migrations', f), 'utf8'));
   return {
     sqlite,
     prepare: (sql: string) => new Stmt(sqlite, sql),
@@ -218,8 +218,8 @@ export async function connect(env: TestEnv, code: string, token: string, name = 
 }
 
 /** Create a room and join a second player; returns both with open sockets. */
-export async function startRoom(env: TestEnv, a = 'Alice', b = 'Bob') {
-  const c = await api(env, 'POST', '/api/rooms', { nickname: a, avatar: 'fox' });
+export async function startRoom(env: TestEnv, a = 'Alice', b = 'Bob', game?: string) {
+  const c = await api(env, 'POST', '/api/rooms', { nickname: a, avatar: 'fox', game });
   if (c.status !== 200) throw new Error(JSON.stringify(c.data));
   const j = await api(env, 'POST', '/api/rooms/join', { code: c.data.code, nickname: b, avatar: 'cat' });
   if (j.status !== 200) throw new Error(JSON.stringify(j.data));

@@ -17,7 +17,18 @@ npx wrangler dev                         # http://localhost:8787
 Open the URL in two browser windows (one normal, one private) to play both sides. Admin: `/admin/`.
 Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) - admin: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md) - tests: [docs/TESTING.md](docs/TESTING.md).
 
-## How the game works
+## Games (pick one on the home page)
+| Game | Idea |
+|---|---|
+| WordDuel | Secret words, letter guessing, hints (original game) |
+| Connect Four | 7x6 board, drop discs, get four in a row |
+| Draw & Guess | One draws a secret word live, the other guesses; 4 rounds, roles swap |
+| Tug of War | Tap as fast as you can, best of 3 rounds |
+| Word Chain | Each word starts with the last letter of the previous one; the timer shrinks |
+
+All games share the room link, chat, synced YouTube music, rematch, "your turn" alert and a per-game leaderboard. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
+
+## How WordDuel works
 1. Create a room (nickname + avatar) and send the invite link; the friend joins (a third player is refused).
 2. Both press **Ready**, then each chooses a secret word (3-12 letters by default, A-Z).
 3. Players alternate, one letter per turn. All copies of a correct letter are revealed. First to reveal the other's word wins.
@@ -39,12 +50,13 @@ src/game/          engine.ts = ALL game rules (pure, unit tested), settings.ts
 src/durable-objects/GameRoom.ts   one room = one Durable Object (WebSockets, alarms)
 src/database/      D1 queries               src/utils/        crypto, validation, rate limiting
 migrations/0001_initial.sql       D1 schema + seed data
+migrations/0002_games.sql         adds the `game` column (multi-game hub)
 tests/             unit + integration + real-browser tests
 scripts/generate-music.mjs        regenerates the bundled original music loops
 ```
 
 ## Status - please read
-Built and tested end to end **locally**: 56 automated tests plus a 19-check real-browser test pass (see [docs/TESTING.md](docs/TESTING.md)). It has **not yet been run on real Cloudflare infrastructure** (no network / Wrangler in the build sandbox), so do the production smoke test in the deployment guide after your first `wrangler deploy`. See "Known limitations" in [docs/TESTING.md](docs/TESTING.md).
+Built and tested end to end **locally**: 90 automated unit/integration tests plus a 25-check real-browser test pass (see [docs/TESTING.md](docs/TESTING.md)). It has **not yet been run on real Cloudflare infrastructure** (no network / Wrangler in the build sandbox), so do the production smoke test in the deployment guide after your first `wrangler deploy`. See "Known limitations" in [docs/TESTING.md](docs/TESTING.md).
 
 Credits: *Developed with passion by Burhan* - https://burhan.cypherai.tech/
 
