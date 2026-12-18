@@ -22,9 +22,9 @@ Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/D
 |---|---|
 | WordDuel | Secret words, letter guessing, hints (original game) |
 | Connect Four | 7x6 board, drop discs, get four in a row |
-| Draw & Guess | One draws a secret word live, the other guesses; 4 rounds, roles swap |
-| Tug of War | Tap as fast as you can, best of 3 rounds |
-| Word Chain | Each word starts with the last letter of the previous one; the timer shrinks |
+| Draw & Guess | One draws a secret word live, the other guesses; 4 rounds of 2 minutes, roles swap; the guesser can ask the drawer for 1 hint per word |
+| Tug of War | Tap as fast as you can (a long rope: it takes many taps), best of 3 rounds of 12 s |
+| Word Chain | Each word starts with the last letter of the previous one; 45 s per word, shrinking slowly; 2 hints per game for any letter |
 
 All games share the room link, chat, synced YouTube music, rematch, "your turn" alert and a per-game leaderboard. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
 

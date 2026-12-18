@@ -9,15 +9,15 @@ export const GAME_META = {
   },
   tug: {
     id: 'tug', name: 'Tug of War', tag: 'Quick', icon: 'tug', tagline: 'Tap faster than your friend and drag the rope over.',
-    rules: ['Best of 3 rounds, each lasts 10 seconds.', 'Tap the big button as fast as you can. Every tap pulls the rope your way.', 'Pull the rope to your side, or be ahead when time runs out, to win the round.', 'First to win 2 rounds wins the match.'],
+    rules: ['Best of 3 rounds, each lasts 12 seconds.', 'Tap the big button as fast as you can. The rope is long, so it takes a LOT of taps to drag it over.', 'Pull the rope to your side, or be ahead when time runs out, to win the round.', 'First to win 2 rounds wins the match.'],
   },
   chain: {
     id: 'chain', name: 'Word Chain', tag: 'Word', icon: 'link', tagline: 'Each word starts with the last letter of the one before.',
-    rules: ['You get a starting letter. Take turns typing a word that starts with it.', 'Your friend’s next word must start with the last letter of yours.', 'No repeats, at least 3 letters, and you have limited time that gets shorter.', 'Run out of time and you lose.'],
+    rules: ['You get a starting letter. Take turns typing a word that starts with it.', 'Your friend’s next word must start with the last letter of yours.', 'No repeats, at least 3 letters. You get plenty of time, but it slowly gets shorter.', 'Stuck? Use a hint (2 per game) for any letter. Run out of time and you lose.'],
   },
   draw: {
     id: 'draw', name: 'Draw & Guess', tag: 'Party', icon: 'pencil', tagline: 'One draws a secret word, the other guesses it.',
-    rules: ['4 rounds. You take turns drawing.', 'The drawer sees a secret word and draws it, with no letters or numbers.', 'The guesser types guesses. Faster guesses score more.', 'Most points after 4 rounds wins.'],
+    rules: ['4 rounds. You take turns drawing.', 'The drawer sees a secret word and draws it, with no letters or numbers.', 'The guesser types guesses. Faster guesses score more.', 'Stuck? Ask your friend for a hint (1 per word, a little less score).', 'Most points after 4 rounds wins.'],
   },
   connect4: {
     id: 'connect4', name: 'Connect Four', tag: 'Board', icon: 'grid', tagline: 'Drop discs and get four in a row.',
@@ -141,12 +141,15 @@ export function createGames(ctx) {
       if (send({ t: 'mg', a: 'word', word: w })) pending = w;
     } }, input, go);
     const giveUp = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (confirm('Give up and let your friend win?')) mg('giveup'); } }, icon('flag'), 'Give up');
+    const hintLbl = h('span', {}, 'Hint (2 left)');
+    const hintBtn = h('button', { class: 'btn ghost small', type: 'button', onclick: () => mg('hint') }, icon('lightbulb'), hintLbl);
+    const hintBox = h('div', { class: 'hintbox', hidden: true, role: 'status' });
     const st0 = strip((seat, st) => [h('span', {}, 'Words '), h('b', {}, String(st.mini.counts[seat]))]);
     let pending = null, lastTurn = null, lastCount = -1;
     const el = h('div', { class: 'stack game chain' }, st0.el, turnbar,
       h('div', { class: 'card chaincard' },
         h('div', { class: 'chainhead' }, h('div', {}, needLbl, need), bar.el),
-        list, err, form, giveUp));
+        hintBox, list, err, form, h('div', { class: 'row chainbtns' }, hintBtn, giveUp)));
     show('game', el, (st) => {
       const m = st.mini;
       const myTurn = st.phase === 'playing' && st.turn === st.seat;
@@ -167,6 +170,13 @@ export function createGames(ctx) {
       lastTurn = myTurn;
       bar.set(m.deadline ? () => (m.deadline - srvNow()) / m.limitMs : null);
       giveUp.hidden = st.phase !== 'playing';
+      // hints: 2 per game, only on your own turn; the hint text is private to you (the server never sends it to your friend)
+      const left = m.hintsLeft ?? 0;
+      hintLbl.textContent = `Hint (${left} left)`;
+      hintBtn.disabled = !myTurn || left <= 0 || st.phase !== 'playing';
+      hintBtn.hidden = st.phase !== 'playing';
+      hintBox.hidden = !(myTurn && m.hint);
+      if (!hintBox.hidden) hintBox.replaceChildren(h('span', { class: 'sub' }, 'Try a word like'), h('b', { class: 'hintword' }, m.hint));
     });
   }
 
@@ -267,6 +277,20 @@ export function createGames(ctx) {
     guessBox.onsubmit = (e) => { e.preventDefault(); const t = guessInput.value.trim(); if (!t) return; if (send({ t: 'mg', a: 'guess', text: t })) guessInput.value = ''; };
     const st0 = strip((seat, st) => [h('span', {}, 'Score '), h('b', {}, String(st.mini.scores[seat])), st.mini.drawer === seat ? h('span', { class: 'chip on' }, 'Drawing') : '']);
 
+    // Hint: the guesser asks, the drawer decides what to give (a typed clue, or one revealed letter). One per word.
+    const hintLine = h('div', { class: 'hintbox', hidden: true, role: 'status' });
+    const hintAskLbl = h('span', {}, 'Ask for a hint');
+    const hintAsk = h('button', { class: 'btn small ghost', type: 'button', onclick: () => mg('hint_ask') }, icon('lightbulb'), hintAskLbl);
+    const hintIn = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'send', placeholder: 'Type a hint (not the word!)', 'aria-label': 'Your hint', maxlength: 40 });
+    const hintWho = h('div', { class: 'hintwho' });
+    const sendHint = () => { const t = hintIn.value.trim(); if (!t) { toast('Type a hint first, or reveal a letter.', 'warn'); return; } if (send({ t: 'mg', a: 'hint_give', text: t })) hintIn.value = ''; };
+    const hintReq = h('form', { class: 'card hintreq', hidden: true, onsubmit: (e) => { e.preventDefault(); sendHint(); } },
+      hintWho, hintIn,
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn small primary', type: 'submit' }, icon('send'), 'Send hint'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => mg('hint_give', { letter: true }) }, 'Reveal a letter'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => mg('hint_decline') }, 'Not now')));
+
     let strokes = [];            // local copy of the drawing: {id,c,w,pts}
     let color = 0, width = 1;
     let cur = null, buf = [], lastRound = 0, sig = '', size = 0;
@@ -324,7 +348,7 @@ export function createGames(ctx) {
       const n = cur.pts.length;
       if (Math.abs(x - cur.pts[n - 2]) + Math.abs(y - cur.pts[n - 1]) < 4) return;
       cur.pts.push(x, y); buf.push(x, y);
-      paintSeg(cur, n / 2 + 1);
+      paintSeg(cur, n / 2); // n/2 = number of points BEFORE this one, so the new segment starts at the previous point
       if (buf.length >= 140) flush();
     });
     const end = () => { if (cur) { flush(); cur = null; buf = []; } };
@@ -357,7 +381,7 @@ export function createGames(ctx) {
 
     const el = h('div', { class: 'stack game draw' }, st0.el, turnbar,
       h('div', { class: 'canvaswrap' }, canvas, reveal),
-      h('div', { class: 'drawinfo' }, shape, bar.el), tools, guessBox, wrong);
+      h('div', { class: 'drawinfo' }, shape, bar.el), hintLine, hintReq, tools, guessBox, hintAsk, wrong);
     let lastStage = null;
     show('game', el, (st) => {
       const m = st.mini;
@@ -379,6 +403,17 @@ export function createGames(ctx) {
       guessBox.hidden = drawer || !drawing;
       wrong.replaceChildren(...m.guesses.slice(-6).map((g) => h('span', { class: 'chip' }, g.text)));
       wrong.hidden = !m.guesses.length || m.stage === 'reveal';
+      const hs = m.hint?.status || 'none';
+      hintAsk.hidden = drawer || !drawing;
+      hintAsk.disabled = hs !== 'none';
+      hintAskLbl.textContent = hs === 'none' ? `Ask for a hint (-${m.hintPenalty ?? 20} pts)` : hs === 'asked' ? 'Hint requested… waiting' : 'Hint used';
+      hintReq.hidden = !(drawer && drawing && hs === 'asked');
+      hintWho.textContent = `${st.players[1 - st.seat].nickname} wants a hint. What will you give?`;
+      hintLine.hidden = !(drawing && hs === 'given');
+      if (!hintLine.hidden) {
+        hintLine.replaceChildren(h('span', { class: 'sub' }, 'Hint'),
+          h('b', { class: 'hintword' }, m.hint.text ? m.hint.text : drawer ? 'You revealed a letter.' : 'One letter is revealed in the word above.'));
+      }
       canvas.classList.toggle('canedit', drawer && drawing);
       reveal.hidden = m.stage !== 'reveal' || !m.last;
       if (!reveal.hidden) {
@@ -390,6 +425,7 @@ export function createGames(ctx) {
       }
       if (m.stage === 'draw') bar.set(() => (m.endAt - srvNow()) / m.roundMs); else bar.set(null);
       if (m.stage === 'draw' && !drawer && lastStage !== 'draw') setTimeout(() => guessInput.focus({ preventScroll: true }), 80);
+      if (drawing && drawer && hs === 'asked' && document.activeElement !== hintIn) setTimeout(() => { if (!hintReq.hidden && document.activeElement?.tagName !== 'INPUT') hintIn.focus({ preventScroll: true }); }, 60);
       lastStage = m.stage;
       fit();
     });
@@ -444,6 +480,10 @@ export function createGames(ctx) {
       case 'wrong_guess': if (st && ev.seat !== st.seat) sfx.chat(); break;
       case 'round_start': sfx.start(); break;
       case 'skipped': toast('New word picked.', 'good'); break;
+      case 'hint_asked': if (st && ev.seat !== st.seat) { sfx.hint(); toast('Your friend wants a hint!', 'warn', 3500); } break;
+      case 'hint_given': if (st && ev.seat !== st.seat) { sfx.hint(); toast('Hint received!', 'good'); } break;
+      case 'hint_declined': if (st && ev.seat !== st.seat) toast('Hint not given this time. You can ask again.', 'warn'); break;
+      case 'chain_hint': if (st && ev.seat !== st.seat) toast('Your friend used a hint.', 'warn'); else sfx.hint(); break;
       default: break;
     }
   }

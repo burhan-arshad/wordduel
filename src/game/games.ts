@@ -20,9 +20,12 @@ export interface MiniOutcome {
 }
 const NOTHING: MiniOutcome = { changed: false, finished: false, events: [] };
 
-export const TUG = { COUNTDOWN_MS: 3500, ROUND_MS: 10_000, WIN_POS: 25, MAX_TAPS_PER_SEC: 12, FIRST_TO: 2, MAX_ROUNDS: 3, MAX_BATCH: 12 };
-export const CHAIN = { MIN_LEN: 3, MAX_LEN: 20, START_MS: 20_000, MIN_MS: 8_000, KEEP: 400 };
-export const DRAW = { ROUNDS: 4, ROUND_MS: 70_000, REVEAL_MS: 5_000, MAX_STROKES: 250, MAX_POINTS: 6000, MAX_CHUNK: 80, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
+// WIN_POS is how many taps ahead you must get to drag the rope over. 80 (was 25) means a real fight: the rope no longer snaps over in a few clicks.
+export const TUG = { COUNTDOWN_MS: 3500, ROUND_MS: 12_000, WIN_POS: 80, MAX_TAPS_PER_SEC: 12, FIRST_TO: 2, MAX_ROUNDS: 3, MAX_BATCH: 12 };
+// Relaxed timer: 45 s per word at the start, shrinking 1 s every 3 words down to a 20 s floor. Each player gets 2 hints per game.
+export const CHAIN = { MIN_LEN: 3, MAX_LEN: 20, START_MS: 45_000, MIN_MS: 20_000, KEEP: 400, HINTS_PER_GAME: 2 };
+// Chill timer: 2 minutes per drawing. The guesser may ask the drawer for 1 hint per round (a hinted guess scores HINT_PENALTY less).
+export const DRAW = { ROUNDS: 4, ROUND_MS: 120_000, REVEAL_MS: 6_000, MAX_HINT_LEN: 40, HINT_PENALTY: 20, MAX_STROKES: 250, MAX_POINTS: 6000, MAX_CHUNK: 80, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
 export const C4 = { COLS: 7, ROWS: 6 };
 
 // ---------------------------------------------------------------- state shapes
@@ -32,13 +35,17 @@ export interface TugState {
 }
 export interface ChainState {
   kind: 'chain'; words: { w: string; seat: number }[]; need: string; deadline: number; summary: string | null;
+  hintsUsed: [number, number]; hint: { seat: number; need: string; text: string } | null; // a hint is private to the player who asked for it
 }
 export interface Stroke { id: string; c: number; w: number; pts: number[] } // pts is a flat [x0,y0,x1,y1,...] list, 0..1000
 export interface DrawState {
   kind: 'draw'; round: number; scores: [number, number]; drawer: number; word: string; used: string[];
   stage: 'draw' | 'reveal'; endAt: number; revealUntil: number; strokes: Stroke[]; points: number;
   guesses: { seat: number; text: string }[]; skipUsed: boolean; last: { word: string; solved: boolean; gain: [number, number] } | null; summary: string | null;
+  hint: DrawHint; // one hint per round, asked by the guesser and given by the drawer
 }
+export interface DrawHint { status: 'none' | 'asked' | 'given'; text: string | null; pos: number | null } // pos = index of a revealed letter
+const noHint = (): DrawHint => ({ status: 'none', text: null, pos: null });
 export interface C4State {
   kind: 'connect4'; board: number[]; moves: number; last: number | null; win: number[] | null; summary: string | null;
 }
@@ -70,7 +77,7 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
       break;
     case 'chain': {
       const letters = 'ABCDEFGHILMNOPRSTW';
-      s.mg = { kind: 'chain', words: [], need: letters[Math.floor(rand() * letters.length)], deadline: now + CHAIN.START_MS, summary: null };
+      s.mg = { kind: 'chain', words: [], need: letters[Math.floor(rand() * letters.length)], deadline: now + CHAIN.START_MS, summary: null, hintsUsed: [0, 0], hint: null };
       break;
     }
     case 'tug':
@@ -79,7 +86,7 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
       break;
     case 'draw': {
       const word = pickWord([], rand);
-      s.mg = { kind: 'draw', round: 1, scores: [0, 0], drawer: first, word, used: [word], stage: 'draw', endAt: now + DRAW.ROUND_MS, revealUntil: 0, strokes: [], points: 0, guesses: [], skipUsed: false, last: null, summary: null };
+      s.mg = { kind: 'draw', round: 1, scores: [0, 0], drawer: first, word, used: [word], stage: 'draw', endAt: now + DRAW.ROUND_MS, revealUntil: 0, strokes: [], points: 0, guesses: [], skipUsed: false, last: null, summary: null, hint: noHint() };
       break;
     }
     default:
@@ -110,7 +117,7 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
   let r: MiniOutcome | Fail;
   switch (m.kind) {
     case 'connect4': r = c4Action(s, m, seat, msg, now); break;
-    case 'chain': r = chainAction(s, m, seat, msg, now); break;
+    case 'chain': r = chainAction(s, m, seat, msg, now, rand); break;
     case 'tug': r = tugAction(s, m, seat, msg, now); break;
     case 'draw': r = drawAction(s, m, seat, msg, now, rand); break;
   }
@@ -177,6 +184,48 @@ function c4Action(s: RoomState, m: C4State, seat: number, msg: { [k: string]: un
   return { changed: true, finished: false, events: [{ kind: 'drop', seat, col }] };
 }
 
+// ---------------------------------------------------------------- Word Chain hints
+// Every letter has hint words (a chain can end on ANY letter, even Q, X or Z). A hint shows the beginning of a real
+// word and its length, e.g. "A P _ _ _", and never the full word.
+const HINT_BANK: Record<string, string> = {
+  A: 'apple anchor animal autumn airport answer artist around amazing adventure agree alarm',
+  B: 'banana bridge butter basket brother bright button breeze balance bottle blanket beauty',
+  C: 'castle candle circle cousin cotton camera carpet creative charge cherry cloud coffee',
+  D: 'dragon doctor dinner desert dolphin diamond delight danger donkey drawing dream double',
+  E: 'eagle engine empire escape energy elephant evening effort early enough explore eleven',
+  F: 'forest flower friend fabric family finger freedom fisher farmer fantasy frozen future',
+  G: 'garden guitar golden galaxy ginger giant gather grape gentle glory ground growth',
+  H: 'hammer harbor honey hunter history heaven horizon helmet happy hungry heart hollow',
+  I: 'island insect iron ignore impact idea inside invite income indoor instant ice',
+  J: 'jungle jacket jewel journey jelly juice jump justice junior jasmine joyful jaguar',
+  K: 'kitchen kingdom kitten knight kettle kindness keyboard knowledge karate kidney kayak kernel',
+  L: 'lemon ladder lantern library lizard listen luck laptop lesson legend lovely language',
+  M: 'mango mirror monkey mountain market magic meadow memory muscle melody marble moment',
+  N: 'nature needle night noble narrow network number nurse napkin nectar notice nephew',
+  O: 'orange ocean office olive orbit outside oxygen owner object opinion outdoor ostrich',
+  P: 'pencil planet pirate puzzle pillow purple pocket picture parrot peanut pepper palace',
+  Q: 'queen quiet quick quote quiz queue question quality quarter quest quilt quack',
+  R: 'rabbit rocket river rainbow ribbon rescue remote rhythm rubber rooster royal ranger',
+  S: 'sunset spider silver summer simple shadow stream school silent spring sparrow system',
+  T: 'tiger turtle temple tomato travel thunder tunnel tablet treasure tower teacher toast',
+  U: 'umbrella unique uncle unit upper urban useful usual under unlock uphill update',
+  V: 'violin village velvet valley victory vision volcano vanilla voice visitor vessel vapor',
+  W: 'window winter wizard whisper wonder wallet water wisdom wagon walnut weather wheel',
+  X: 'xylophone xenon xerox xylem xenial',
+  Y: 'yellow yogurt yawn yacht yearly yonder young yard yesterday yoga yummy yarn',
+  Z: 'zebra zipper zero zone zigzag zombie zenith zealous zodiac zoom zucchini zesty',
+};
+export const CHAIN_HINT_WORDS: Record<string, string[]> = Object.fromEntries(Object.entries(HINT_BANK).map(([k, v]) => [k, v.split(' ').map((w) => w.toUpperCase())]));
+
+/** A partial word starting with `need` that is not used yet. The 1st hint shows 2 letters, the 2nd shows 3. Null if nothing is left. */
+export function chainHint(need: string, used: string[], nth: number, rand: () => number = Math.random): string | null {
+  const pool = (CHAIN_HINT_WORDS[need] ?? []).filter((w) => !used.includes(w));
+  if (!pool.length) return null;
+  const w = pool[Math.floor(rand() * pool.length)];
+  const shown = Math.min(w.length - 1, nth <= 1 ? 2 : 3);
+  return [...w].map((ch, i) => (i < shown ? ch : '_')).join(' ');
+}
+
 // ---------------------------------------------------------------- Word Chain
 export function chainLimitMs(wordCount: number): number {
   return Math.max(CHAIN.MIN_MS, CHAIN.START_MS - Math.floor(wordCount / 3) * 1000);
@@ -193,10 +242,21 @@ export function validateChainWord(raw: unknown, need: string, used: string[]): {
   return { ok: true, word };
 }
 
-function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
   if (msg.a === 'giveup') {
     finishMini(s, other(seat), `${s.players[seat].nickname} gave up. ${s.players[other(seat)].nickname} wins!`, now);
     return { changed: true, finished: true, events: [] };
+  }
+  if (msg.a === 'hint') {
+    if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+    if (now > m.deadline) return chainTick(s, m, now);
+    const used = (m.hintsUsed ??= [0, 0]); // rooms saved before hints existed
+    if (used[seat] >= CHAIN.HINTS_PER_GAME) return fail('no_hints_left', `You already used your ${CHAIN.HINTS_PER_GAME} hints in this game.`);
+    const text = chainHint(m.need, m.words.map((x) => x.w), used[seat] + 1, rand);
+    if (!text) return fail('no_hint', 'No hint available for this letter.');
+    used[seat]++;
+    m.hint = { seat, need: m.need, text };
+    return { changed: true, finished: false, events: [{ kind: 'chain_hint', seat }] };
   }
   if (msg.a !== 'word') return fail('unknown_action', 'Unknown action.');
   if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
@@ -208,6 +268,7 @@ function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: strin
   s.players[seat].attempts++;
   s.players[seat].correct++;
   m.need = v.word[v.word.length - 1];
+  m.hint = null; // a hint only lives for the turn it was asked in
   m.deadline = now + chainLimitMs(s.players[0].attempts + s.players[1].attempts);
   s.turn = other(seat);
   s.turnNumber++;
@@ -297,6 +358,7 @@ function drawStartRound(s: RoomState, m: DrawState, now: number, rand: () => num
   m.points = 0;
   m.guesses = [];
   m.skipUsed = false;
+  m.hint = noHint();
   s.turn = m.drawer;
   s.turnNumber++;
 }
@@ -353,8 +415,39 @@ function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]
       m.skipUsed = true;
       m.word = pickWord(m.used, rand);
       m.used.push(m.word);
-      m.strokes = []; m.points = 0; m.guesses = [];
+      m.strokes = []; m.points = 0; m.guesses = []; m.hint = noHint();
       return { changed: true, finished: false, events: [{ kind: 'skipped' }] };
+    case 'hint_ask': {
+      if (isDrawer) return fail('not_guesser', 'Only the guesser can ask for a hint.');
+      const hint = (m.hint ??= noHint());
+      if (hint.status === 'given') return fail('hint_used', 'You already got the hint for this word.');
+      if (hint.status === 'asked') return fail('hint_pending', 'Already asked. Wait for your friend to answer.');
+      hint.status = 'asked';
+      return { changed: true, finished: false, events: [{ kind: 'hint_asked', seat }] };
+    }
+    case 'hint_give': {
+      if (!isDrawer) return fail('not_drawer', 'Only the drawer can give a hint.');
+      const hint = (m.hint ??= noHint());
+      if (hint.status !== 'asked') return fail('no_request', 'Nobody is asking for a hint right now.');
+      if (msg.letter === true) { // reveal one random letter of the word
+        const spots = [...m.word].map((ch, i) => (ch === ' ' ? -1 : i)).filter((i) => i >= 0);
+        m.hint = { status: 'given', text: null, pos: spots[Math.floor(rand() * spots.length)] };
+      } else {
+        if (typeof msg.text !== 'string') return fail('invalid_hint', 'Type a hint or reveal a letter.');
+        const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, DRAW.MAX_HINT_LEN);
+        if (!normGuess(text)) return fail('invalid_hint', 'Type a hint or reveal a letter.');
+        if (normGuess(text).includes(normGuess(m.word))) return fail('hint_leaks', 'The hint cannot contain the word itself!');
+        m.hint = { status: 'given', text, pos: null };
+      }
+      return { changed: true, finished: false, events: [{ kind: 'hint_given', seat }] };
+    }
+    case 'hint_decline': {
+      if (!isDrawer) return fail('not_drawer', 'Only the drawer can answer a hint request.');
+      const hint = (m.hint ??= noHint());
+      if (hint.status !== 'asked') return fail('no_request', 'Nobody is asking for a hint right now.');
+      m.hint = noHint(); // the guesser keeps their hint and may ask again
+      return { changed: true, finished: false, events: [{ kind: 'hint_declined', seat }] };
+    }
     case 'guess': {
       if (isDrawer) return fail('not_guesser', 'You are drawing. Let your friend guess!');
       if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type a guess.');
@@ -364,7 +457,7 @@ function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]
       if (normGuess(text) === normGuess(m.word)) {
         const left = Math.max(0, Math.ceil((m.endAt - now) / 1000));
         const gain: [number, number] = [0, 0];
-        gain[seat] = 100 + left;
+        gain[seat] = 100 + left - (m.hint?.status === 'given' ? DRAW.HINT_PENALTY : 0); // a hinted guess is worth a little less
         gain[m.drawer] = 60 + Math.floor(left / 2);
         s.players[seat].correct++;
         return drawReveal(s, m, true, gain, now);
@@ -404,7 +497,8 @@ export function miniView(s: RoomState, seat: number, now: number) {
     case 'connect4':
       return { ...base, board: m.board, last: m.last, win: m.win, moves: m.moves, cols: C4.COLS, rows: C4.ROWS };
     case 'chain':
-      return { ...base, words: m.words.slice(-12), count: m.words.length, counts: [s.players[0].attempts, s.players[1].attempts], need: m.need, deadline: s.phase === 'playing' ? m.deadline : null, limitMs: chainLimitMs(s.players[0].attempts + s.players[1].attempts) };
+      return { ...base, words: m.words.slice(-12), count: m.words.length, counts: [s.players[0].attempts, s.players[1].attempts], need: m.need, deadline: s.phase === 'playing' ? m.deadline : null, limitMs: chainLimitMs(s.players[0].attempts + s.players[1].attempts),
+        hintsLeft: CHAIN.HINTS_PER_GAME - (m.hintsUsed?.[seat] ?? 0), hint: m.hint && m.hint.seat === seat && m.hint.need === m.need ? m.hint.text : null }; // the opponent never sees your hint
     case 'tug':
       return { ...base, round: m.round, rounds: TUG.MAX_ROUNDS, firstTo: TUG.FIRST_TO, wins: m.wins, pos: m.pos, winPos: TUG.WIN_POS, taps: m.taps, total: m.total, startAt: m.startAt, endAt: m.endAt, last: m.lastRound, roundMs: TUG.ROUND_MS, serverNow: now };
     case 'draw': {
@@ -412,7 +506,8 @@ export function miniView(s: RoomState, seat: number, now: number) {
       const showWord = seat === m.drawer || reveal;
       return {
         ...base, round: m.round, rounds: DRAW.ROUNDS, scores: m.scores, drawer: m.drawer, stage: m.stage,
-        word: showWord ? m.word : null, length: m.word.replace(/ /g, '').length, shape: m.word.replace(/[a-z]/g, '_'),
+        word: showWord ? m.word : null, length: m.word.replace(/ /g, '').length, shape: [...m.word].map((ch, i) => (ch === ' ' ? ' ' : i === m.hint?.pos ? ch : '_')).join(''),
+        hint: m.hint ?? noHint(), hintPenalty: DRAW.HINT_PENALTY,
         endAt: m.endAt, revealUntil: m.revealUntil, roundMs: DRAW.ROUND_MS, strokes: m.strokes, guesses: m.guesses, skipUsed: m.skipUsed, last: m.last,
       };
     }

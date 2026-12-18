@@ -135,8 +135,8 @@ test('word chain validation: letters only, 3+ letters, vowel, no triple letters,
 test('word chain: running out of time loses, the limit shrinks as the chain grows, giving up concedes', () => {
   const s = start('chain');
   const m = s.mg as G.ChainState;
-  assert.equal(G.chainLimitMs(0), 20_000);
-  assert.ok(G.chainLimitMs(30) < G.chainLimitMs(3) && G.chainLimitMs(500) === 8000);
+  assert.equal(G.chainLimitMs(0), 45_000);
+  assert.ok(G.chainLimitMs(30) < G.chainLimitMs(3) && G.chainLimitMs(500) === G.CHAIN.MIN_MS);
   assert.equal(G.miniTick(s, m.deadline - 1).changed, false);
   assert.equal(G.miniDeadline(s), m.deadline);
   const t = G.miniTick(s, m.deadline + 1);
@@ -318,4 +318,91 @@ test('rematch restarts any mini game from scratch when both players ask', () => 
   assert.equal(s.matchId, 'm2');
   assert.equal((s.mg as G.C4State).moves, 0);
   assert.equal(s.winner, null);
+});
+
+// ------------------------------------------------------------------ fixes: tug length, hints, relaxed timers
+
+test('tug of war: the rope is long, a handful of taps no longer wins a round', () => {
+  assert.ok(G.TUG.WIN_POS >= 60, 'many taps are needed to drag the rope over');
+  const s = start('tug');
+  const m = s.mg as G.TugState;
+  okOut(act(s, 0, { a: 'taps', n: 12 }, m.startAt + 1000));
+  okOut(act(s, 0, { a: 'taps', n: 12 }, m.startAt + 2000));
+  assert.equal(m.round, 1, '24 taps do not end the round');
+  assert.deepEqual(m.wins, [0, 0]);
+});
+
+test('timers are relaxed: draw rounds last 2 minutes and the chain starts at 45 seconds', () => {
+  assert.equal(G.DRAW.ROUND_MS, 120_000);
+  assert.equal(G.chainLimitMs(0), 45_000);
+  assert.ok(G.chainLimitMs(10_000) >= 20_000);
+});
+
+test('word chain hints: every letter has hint words, hints are private, limited to 2 per game, only on your turn', () => {
+  for (const L of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const words = G.CHAIN_HINT_WORDS[L];
+    assert.ok(words && words.length >= 3, `hint words for ${L}`);
+    for (const w of words) assert.ok(G.validateChainWord(w, L, []).ok, `${w} is a valid chain word`);
+    const h = G.chainHint(L, [], 1, () => 0)!;
+    assert.ok(h.startsWith(L) && h.includes('_'), 'a partial word, never the full word');
+  }
+  const s = start('chain');
+  const m = s.mg as G.ChainState;
+  const me = s.turn, other = 1 - me;
+  assert.equal(errOf(act(s, other, { a: 'hint' })), 'not_your_turn');
+  const r = okOut(act(s, me, { a: 'hint' }));
+  assert.ok(r.changed);
+  const mine = G.miniView(s, me, T0 + 1) as any, theirs = G.miniView(s, other, T0 + 1) as any;
+  assert.ok(mine.hint && mine.hint.startsWith(m.need), 'the asker sees the hint');
+  assert.equal(theirs.hint, null, 'the opponent never sees it');
+  assert.equal(mine.hintsLeft, 1);
+  okOut(act(s, me, { a: 'hint' }));
+  assert.equal(errOf(act(s, me, { a: 'hint' })), 'no_hints_left');
+  okOut(act(s, me, { a: 'word', word: `${m.need}ARE` }));
+  assert.equal((G.miniView(s, me, T0 + 2) as any).hint, null, 'the hint disappears once the turn is played');
+  assert.equal((G.miniView(s, me, T0 + 2) as any).hintsLeft, 0);
+});
+
+test('draw and guess hints: the guesser asks, the drawer decides, one per word, no leaking the word', () => {
+  const s = start('draw');
+  const m = s.mg as G.DrawState;
+  const d = m.drawer, o = 1 - d;
+  assert.equal(errOf(act(s, d, { a: 'hint_ask' })), 'not_guesser');
+  assert.equal(errOf(act(s, d, { a: 'hint_give', text: 'x' })), 'no_request');
+  okOut(act(s, o, { a: 'hint_ask' }));
+  assert.equal(errOf(act(s, o, { a: 'hint_ask' })), 'hint_pending');
+  assert.equal(errOf(act(s, o, { a: 'hint_give', text: 'x' })), 'not_drawer');
+  assert.equal(errOf(act(s, d, { a: 'hint_give', text: `it is a ${m.word}` })), 'hint_leaks');
+  // declining gives the hint back
+  okOut(act(s, d, { a: 'hint_decline' }));
+  assert.equal((G.miniView(s, o, T0) as any).hint.status, 'none');
+  okOut(act(s, o, { a: 'hint_ask' }));
+  okOut(act(s, d, { a: 'hint_give', text: 'you can see it outside' }));
+  assert.equal((G.miniView(s, o, T0) as any).hint.text, 'you can see it outside');
+  assert.equal(errOf(act(s, o, { a: 'hint_ask' })), 'hint_used');
+  // a hinted correct guess scores a little less
+  const r = okOut(act(s, o, { a: 'guess', text: m.word }, T0 + 10_000));
+  assert.ok(r.changed && m.last?.solved);
+  assert.equal(m.last!.gain[o], 100 + Math.ceil((m.endAt - (T0 + 10_000)) / 1000) - G.DRAW.HINT_PENALTY);
+});
+
+test('draw and guess hints: revealing a letter shows exactly one letter in the guesser shape', () => {
+  const s = start('draw');
+  const m = s.mg as G.DrawState;
+  const d = m.drawer, o = 1 - d;
+  okOut(act(s, o, { a: 'hint_ask' }));
+  okOut(act(s, d, { a: 'hint_give', letter: true }));
+  const shape = (G.miniView(s, o, T0) as any).shape as string;
+  const shown = [...shape].filter((c) => c !== '_' && c !== ' ');
+  assert.equal(shown.length, 1);
+  assert.ok(m.word.includes(shown[0]));
+  assert.equal(shape.length, m.word.length);
+});
+
+test('draw and guess hints reset for the next round and after a skipped word', () => {
+  const s = start('draw');
+  const m = s.mg as G.DrawState;
+  okOut(act(s, 1 - m.drawer, { a: 'hint_ask' }));
+  okOut(act(s, m.drawer, { a: 'skip' }));
+  assert.equal(m.hint.status, 'none');
 });

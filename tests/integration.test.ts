@@ -1028,7 +1028,7 @@ test('tug of war over sockets: taps send light updates instead of full snapshots
   assert.equal(last.mini.pos, 3);
   assert.deepEqual(last.mini.taps, [5, 2]);
   // the alarm ends the round when time is up: seat 0 pulled more, so seat 0 takes round 1
-  t.mock.timers.tick(11_000);
+  t.mock.timers.tick(13_000); // past the 12 s round
   await env.rooms.get(code)!.alarm();
   await env.hub.settle();
   const st = p1.state();
@@ -1047,7 +1047,7 @@ test('word chain over sockets: the alarm ends the match when the player to move 
   await mover.send({ t: 'mg', a: 'word', word: `${need}ARE` });
   assert.equal(p1.state().mini.words.length, 1);
   assert.equal(p1.state().turn, 1 - mover.seat);
-  t.mock.timers.tick(25_000);
+  t.mock.timers.tick(50_000); // past the 45 s limit
   await env.rooms.get(code)!.alarm();
   await env.hub.settle();
   assert.equal(p1.state().phase, 'finished');
