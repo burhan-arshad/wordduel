@@ -406,3 +406,198 @@ test('draw and guess hints reset for the next round and after a skipped word', (
   okOut(act(s, m.drawer, { a: 'skip' }));
   assert.equal(m.hint.status, 'none');
 });
+
+// ------------------------------------------------------------------ Tic-Tac-Toe
+
+test('tic-tac-toe: turns alternate, taken squares and wrong turns are refused, three in a row wins the round', () => {
+  const s = start('tictactoe');
+  const m = s.mg as G.TttState;
+  assert.equal(s.turn, 0);
+  assert.equal(errOf(act(s, 1, { a: 'place', cell: 0 })), 'not_your_turn');
+  okOut(act(s, 0, { a: 'place', cell: 0 }));
+  assert.equal(m.board[0], 1, 'seat 0 is X');
+  assert.equal(errOf(act(s, 1, { a: 'place', cell: 0 })), 'cell_taken');
+  for (const cell of [-1, 9, 1.5, '3', null]) assert.equal(errOf(act(s, 1, { a: 'place', cell })), 'invalid_move');
+  okOut(act(s, 1, { a: 'place', cell: 3 }));
+  assert.equal(m.board[3], 2, 'seat 1 is O');
+  okOut(act(s, 0, { a: 'place', cell: 1 }));
+  okOut(act(s, 1, { a: 'place', cell: 4 }));
+  const r = okOut(act(s, 0, { a: 'place', cell: 2 }));
+  assert.ok(r.changed && !r.finished);
+  assert.deepEqual(m.wins, [1, 0]);
+  assert.deepEqual(m.win, [0, 1, 2]);
+  assert.equal(m.stage, 'between');
+  assert.equal(s.turn, -1, 'nobody moves while the finished board is shown');
+  assert.equal(G.miniDeadline(s), m.nextAt);
+  assert.equal(act(s, 1, { a: 'place', cell: 8 }).hasOwnProperty('ok'), false, 'a late click is ignored quietly');
+});
+
+test('tic-tac-toe: all eight lines win, the next round starts after the pause with the other player first, best of 3', () => {
+  for (const line of [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]) {
+    const b = new Array(9).fill(0); for (const i of line) b[i] = 1;
+    assert.deepEqual(G.tttLine(b), line);
+  }
+  const s = start('tictactoe');
+  let m = s.mg as G.TttState;
+  const win = (seat: number, now: number) => { // `seat` wins quickly: the other player plays harmlessly elsewhere
+    const mine = [0, 1, 2], theirs = [3, 4, 8]; // O never forms a line
+    let i = 0, j = 0;
+    while (s.phase === 'playing' && (s.mg as G.TttState).stage === 'play') {
+      const t = s.turn;
+      okOut(act(s, t, { a: 'place', cell: t === seat ? mine[i++] : theirs[j++] }, now));
+    }
+  };
+  win(0, T0 + 10);
+  assert.equal(G.miniTick(s, m.nextAt - 1).changed, false);
+  assert.ok(G.miniTick(s, m.nextAt).changed);
+  m = s.mg as G.TttState;
+  assert.equal(m.round, 2);
+  assert.equal(m.first, 1, 'the other player starts round 2');
+  assert.equal(s.turn, 1);
+  assert.deepEqual(m.board, new Array(9).fill(0));
+  win(0, T0 + 6000);
+  assert.equal(s.phase, 'finished');
+  assert.equal(s.winner, 0);
+  assert.match(s.mg!.summary!, /Alice wins 2-0/);
+});
+
+test('tic-tac-toe: a full board without a line is a drawn round; 1-1 after three rounds is a drawn match', () => {
+  const s = start('tictactoe');
+  const draw = () => { // X O X / X O O / O X X : no line
+    const order = [0, 1, 2, 4, 3, 5, 7, 6, 8];
+    for (const cell of order) okOut(act(s, s.turn, { a: 'place', cell }, T0 + 100));
+  };
+  draw();
+  let m = s.mg as G.TttState;
+  assert.equal(m.last?.winner, null);
+  assert.deepEqual(m.wins, [0, 0]);
+  assert.equal(m.stage, 'between');
+  m.wins = [1, 1]; // pretend each took a round; then round 3 is drawn too
+  G.miniTick(s, m.nextAt);
+  m = s.mg as G.TttState;
+  m.round = 3;
+  draw();
+  assert.equal(s.phase, 'finished');
+  assert.equal(s.winner, null);
+});
+
+// ------------------------------------------------------------------ Minesweeper Duel
+
+test('minesweeper duel: the first box and its neighbours are always safe; bombs are hidden until the game ends', () => {
+  const s = start('mines');
+  const m = s.mg as G.MinesState;
+  assert.equal(m.placed, false);
+  assert.equal(JSON.stringify(G.miniView(s, 0, T0)).includes('"b":1'), false);
+  assert.equal(errOf(act(s, 1, { a: 'open', cell: 14 })), 'not_your_turn');
+  for (const cell of [-1, 36, 2.5, 'x']) assert.equal(errOf(act(s, 0, { a: 'open', cell })), 'invalid_move');
+  const r = okOut(act(s, 0, { a: 'open', cell: 14 }));
+  assert.ok(r.changed && !r.finished);
+  assert.equal(m.bomb.reduce((a, b) => a + b, 0), G.MINES.BOMBS);
+  for (const i of [14, 7, 8, 9, 13, 15, 19, 20, 21]) assert.equal(m.bomb[i], 0, `box ${i} is bomb free`);
+  const v = G.miniView(s, 1, T0) as any;
+  assert.equal(v.cells[14].n, 0, 'the first box has no bomb around it');
+  assert.ok(v.cells.every((c: any, i: number) => (i === 14 ? !!c : c === null)), 'only opened boxes are sent');
+  assert.equal(errOf(act(s, 1, { a: 'open', cell: 14 })), 'already_open');
+  assert.equal(s.turn, 1);
+});
+
+test('minesweeper duel: opening a bomb loses; the numbers count the neighbouring bombs; the board is revealed at the end', () => {
+  const s = start('mines');
+  const m = s.mg as G.MinesState;
+  okOut(act(s, 0, { a: 'open', cell: 14 }));
+  const bombCell = m.bomb.findIndex((b) => b === 1);
+  // a safe box next to a bomb shows the right count
+  const safeNext = [...m.bomb.keys()].find((i) => !m.bomb[i] && !m.open[i] && Math.abs((i % 6) - (bombCell % 6)) <= 1 && Math.abs(Math.floor(i / 6) - Math.floor(bombCell / 6)) <= 1)!;
+  okOut(act(s, 1, { a: 'open', cell: safeNext }));
+  assert.ok((G.miniView(s, 0, T0) as any).cells[safeNext].n >= 1);
+  const r = okOut(act(s, 0, { a: 'open', cell: bombCell }));
+  assert.ok(r.finished && s.phase === 'finished');
+  assert.equal(s.winner, 1, 'the player who opened the bomb loses');
+  assert.match(s.mg!.summary!, /opened ".+"! Bob wins!/);
+  const v = G.miniView(s, 1, T0) as any;
+  assert.equal(v.hit, bombCell);
+  assert.equal(v.cells.filter((c: any) => c && c.b).length, G.MINES.BOMBS, 'all bombs are shown after the game');
+});
+
+test('minesweeper duel: opening every safe box without a bomb is a draw', () => {
+  const s = start('mines');
+  const m = s.mg as G.MinesState;
+  okOut(act(s, 0, { a: 'open', cell: 14 }));
+  const safe = [...m.bomb.keys()].filter((i) => !m.bomb[i] && !m.open[i]);
+  let last: G.MiniOutcome | undefined;
+  for (const cell of safe) last = okOut(act(s, s.turn, { a: 'open', cell }));
+  assert.ok(last!.finished && s.winner === null);
+  assert.match(s.mg!.summary!, /draw/);
+});
+
+test('minesweeper duel: every item and bomb has an emoji and a name', () => {
+  for (const [e, n] of [...G.MINE_ITEMS, ...G.MINE_BOMBS]) assert.ok(e && n);
+  assert.ok(G.MINE_ITEMS.length >= 36 && G.MINE_BOMBS.some(([, n]) => n === 'Surprise Test') && G.MINE_BOMBS.some(([, n]) => n === 'Load Shedding'));
+  assert.ok(G.MINE_ITEMS.some(([, n]) => n === 'Samosa') && G.MINE_ITEMS.some(([, n]) => n === 'Bus Pass'));
+});
+
+// ------------------------------------------------------------------ Emoji Quiz
+
+test('emoji quiz: the question bank is sane (unique answers, every question has a clue)', () => {
+  assert.ok(G.QUIZ_QUESTIONS.length >= G.QUIZ.ROUNDS * 2);
+  const seen = new Set<string>();
+  for (const q of G.QUIZ_QUESTIONS) {
+    assert.ok(q.e && q.clue && q.name);
+    const mine = new Set([q.name, ...q.alt].map((a) => G.normGuess(a)));
+    for (const k of mine) {
+      assert.ok(k, `answer for ${q.name}`);
+      assert.ok(!seen.has(k), `answer ${k} belongs to one question only`);
+    }
+    for (const k of mine) seen.add(k);
+  }
+});
+
+test('emoji quiz: nobody can answer during the countdown, the first right answer scores, wrong answers cost nothing', () => {
+  const s = start('quiz');
+  const m = s.mg as G.QuizState;
+  const q = G.QUIZ_QUESTIONS[m.order[0]];
+  assert.equal(s.turn, -1);
+  assert.equal(m.order.length, G.QUIZ.ROUNDS);
+  assert.equal(new Set(m.order).size, G.QUIZ.ROUNDS, 'no question twice');
+  assert.equal(okOut(act(s, 0, { a: 'answer', text: q.name }, m.startAt - 10)).changed, false, 'too early');
+  const v0 = JSON.stringify(G.miniView(s, 0, m.startAt + 1));
+  assert.ok(!v0.includes(q.clue) && !v0.includes(`"answer":"`), 'no clue and no answer yet');
+  const w = okOut(act(s, 0, { a: 'answer', text: 'definitely wrong zzz' }, m.startAt + 500));
+  assert.ok(w.changed && m.stage === 'ask' && m.scores[0] === 0 && m.wrong.length === 1);
+  assert.equal(errOf(act(s, 1, { a: 'answer', text: '   ' }, m.startAt + 600)), 'invalid_guess');
+  const r = okOut(act(s, 1, { a: 'answer', text: `  ${q.name.toUpperCase()} ` }, m.startAt + 2000));
+  assert.ok(r.changed && m.stage === 'reveal');
+  assert.deepEqual(m.scores, [0, 1]);
+  assert.equal(m.last?.winner, 1);
+  assert.equal(okOut(act(s, 0, { a: 'answer', text: q.name }, m.startAt + 2100)).changed, false, 'the second answer to the same question is ignored');
+  assert.equal((G.miniView(s, 0, m.startAt + 2100) as any).answer, q.name);
+});
+
+test('emoji quiz: the clue appears after 10 s, an unanswered question times out, ten rounds end the match', () => {
+  const s = start('quiz');
+  let m = s.mg as G.QuizState;
+  assert.equal(G.miniDeadline(s), m.clueAt);
+  assert.equal(G.miniTick(s, m.clueAt - 1).changed, false);
+  assert.ok(G.miniTick(s, m.clueAt).changed && m.clueOut);
+  assert.equal((G.miniView(s, 0, m.clueAt) as any).clue, G.QUIZ_QUESTIONS[m.order[0]].clue);
+  assert.equal(G.miniDeadline(s), m.endAt);
+  let now = m.endAt;
+  for (let round = 1; round <= G.QUIZ.ROUNDS; round++) {
+    m = s.mg as G.QuizState;
+    assert.equal(m.round, round);
+    if (round % 3 === 0) { // seat 0 answers
+      now = m.startAt + 3000;
+      okOut(act(s, 0, { a: 'answer', text: G.QUIZ_QUESTIONS[m.order[round - 1]].name }, now));
+    } else {
+      now = m.endAt;
+      const t = G.miniTick(s, now);
+      assert.ok(t.changed && m.last?.winner === null, 'nobody answered: the answer is shown, no points');
+    }
+    assert.equal(m.stage, 'reveal');
+    now = m.revealUntil;
+    G.miniTick(s, now);
+  }
+  assert.equal(s.phase, 'finished');
+  assert.equal(s.winner, 0, 'seat 0 scored 3, seat 1 scored 0');
+  assert.match(s.mg!.summary!, /Alice wins 3 to 0/);
+});

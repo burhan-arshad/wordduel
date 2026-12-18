@@ -24,7 +24,7 @@ window.__wd = S; // handy for debugging; contains no secrets beyond what the UI 
 const app = document.getElementById('app');
 const $ = (id) => document.getElementById(id);
 const G = createGames({ S, show, send, toast, sfx, avatar, fmtTime, leaveRoom, feedbackCard });
-const GAME_ORDER = ['wordduel', 'connect4', 'draw', 'tug', 'chain'];
+const GAME_ORDER = ['wordduel', 'connect4', 'draw', 'tug', 'chain', 'mines', 'tictactoe', 'quiz'];
 
 // ---------------------------------------------------------------- api helpers
 async function api(path, body) {
@@ -209,7 +209,7 @@ function screenAbout() {
   show('about', h('div', { class: 'stack' }, backBar('About'),
     h('div', { class: 'card stack' },
       h('h2', {}, 'WordDuel'),
-      h('p', { class: 'sub' }, 'Free real-time games for two: WordDuel, Connect Four, Draw & Guess, Tug of War and Word Chain. Chat and listen to the same music while you play.'),
+      h('p', { class: 'sub' }, 'Free real-time games for two: WordDuel, Connect Four, Draw & Guess, Tug of War, Word Chain, Minesweeper Duel, Tic-Tac-Toe and Emoji Quiz. Chat and listen to the same music while you play.'),
       h('p', { class: 'sub' }, 'No sign-up - just pick a game and share a room link.')),
     h('button', { class: 'btn block', onclick: () => screenCredits() }, icon('heart'), 'Credits')));
 }

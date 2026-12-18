@@ -655,3 +655,51 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .hintreq .hintwho { font-weight: 900; text-align: center; }
 .hintreq input { min-height: 46px; font-size: 16px; font-weight: 700; }
 .chainbtns { justify-content: space-between; }
+
+/* ---- new games: home cards ---- */
+.g-mines .gcic { background: linear-gradient(135deg, #dc2626, #fb7185); box-shadow: 0 3px 0 #7f1d1d, 0 0 18px rgba(251, 113, 133, 0.4); }
+.g-tictactoe .gcic { background: linear-gradient(135deg, #0891b2, #22d3ee); box-shadow: 0 3px 0 #164e63, 0 0 18px rgba(34, 211, 238, 0.4); }
+.g-quiz .gcic { background: linear-gradient(135deg, #c026d3, #e879f9); box-shadow: 0 3px 0 #701a75, 0 0 18px rgba(232, 121, 249, 0.4); }
+.stack.game.ttt, .stack.game.mines, .stack.game.quiz { gap: 8px; }
+
+/* ---- Tic-Tac-Toe ---- */
+.tttboard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 340px; margin: 4px auto; }
+.tcell { aspect-ratio: 1; display: grid; place-items: center; border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(180deg, #221e2c, #14121a); color: var(--text); font: inherit; font-size: clamp(40px, 15vw, 66px); font-weight: 950; line-height: 1; cursor: pointer; transition: transform 0.12s, background 0.2s, box-shadow 0.2s; }
+.tcell:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 18px rgba(255, 138, 76, 0.25); }
+.tcell:disabled { opacity: 1; cursor: default; }
+.tcell.x1 { color: #ff4d7a; text-shadow: 0 0 18px rgba(255, 77, 122, 0.7); }
+.tcell.x2 { color: #38bdf8; text-shadow: 0 0 18px rgba(56, 189, 248, 0.7); }
+.tcell.win { background: linear-gradient(135deg, rgba(16, 185, 129, 0.35), rgba(255, 255, 255, 0.05)); border-color: var(--green); box-shadow: 0 0 22px rgba(52, 211, 153, 0.45); }
+.tcell.pop { animation: tpop 0.25s ease both; }
+@keyframes tpop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.tmark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; font-weight: 950; font-size: 14px; background: #0e0e11; border: 1px solid var(--line); }
+.tmark.m0 { color: #ff4d7a; border-color: rgba(255, 77, 122, 0.6); }
+.tmark.m1 { color: #38bdf8; border-color: rgba(56, 189, 248, 0.6); }
+
+/* ---- Minesweeper Duel ---- */
+.minesboard { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; width: 100%; max-width: 420px; margin: 2px auto; }
+.mcell { position: relative; aspect-ratio: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, #2a2536, #1b1824); color: var(--text); font: inherit; cursor: pointer; transition: transform 0.12s, background 0.2s; }
+.mcell:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(255, 138, 76, 0.6); }
+.mcell:disabled { opacity: 1; cursor: default; }
+.mcell.closed:disabled { opacity: 0.7; }
+.mcell .mem { font-size: clamp(18px, 6.2vw, 28px); line-height: 1; }
+.mcell .mnm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8.5px; line-height: 1.1; font-weight: 800; opacity: 0.85; }
+.mcell .mnum { position: absolute; top: 1px; right: 4px; font-size: 13px; font-weight: 950; }
+.mnum.n1 { color: #38bdf8; } .mnum.n2 { color: #34d399; } .mnum.n3 { color: #fbbf24; } .mnum.n4 { color: #ff4d7a; }
+.mcell.open { background: #0e0e11; animation: tpop 0.22s ease both; }
+.mcell.by0 { border-color: rgba(255, 77, 122, 0.75); }
+.mcell.by1 { border-color: rgba(251, 191, 36, 0.75); }
+.mcell.last { box-shadow: 0 0 0 2px var(--amber); }
+.mcell.bomb { background: linear-gradient(135deg, #7f1d1d, #be123c); border-color: #fb7185; }
+.mcell.shown { opacity: 0.75; border-style: dashed; }
+.minesinfo { min-height: 22px; text-align: center; font-weight: 800; font-size: 14px; }
+
+/* ---- Emoji Quiz ---- */
+.quizcard { position: relative; display: grid; gap: 10px; padding: 14px; text-align: center; overflow: hidden; }
+.quizemoji { font-size: clamp(64px, 22vw, 104px); line-height: 1.1; min-height: 1.2em; }
+.quizclue { min-height: 20px; }
+.quizcount { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; font-size: 110px; font-weight: 950; background: rgba(8, 8, 10, 0.82); }
+.quizcount[hidden], .quizreveal[hidden] { display: none; }
+.quizreveal { display: grid; gap: 4px; padding: 10px; border-radius: 14px; border: 1px dashed rgba(251, 191, 36, 0.6); background: rgba(251, 191, 36, 0.08); }
+.hp .nums .disc.p0 { background: #e11d48; }
+.hp .nums .disc.p1 { background: #f59e0b; }

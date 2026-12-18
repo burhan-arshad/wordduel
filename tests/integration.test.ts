@@ -1067,3 +1067,69 @@ test('rooms saved before multi-game support still load as WordDuel', async () =>
   assert.equal(again.state().game, 'wordduel');
   assert.equal(again.state().phase, 'playing');
 });
+
+// ------------------------------------------------------------------ Tic-Tac-Toe, Minesweeper Duel, Emoji Quiz over sockets
+
+test('tic-tac-toe over sockets: a finished round pauses, then the alarm starts the next round', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'tictactoe');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  const byseat = (n: number) => (p1.seat === n ? p1 : p2);
+  const mine = [0, 1, 2], theirs = [3, 4];
+  let a = 0, b = 0;
+  const first = p1.state().turn as number;
+  while (p1.state().mini.stage === 'play') {
+    const turn = p1.state().turn as number;
+    await byseat(turn).send({ t: 'mg', a: 'place', cell: turn === first ? mine[a++] : theirs[b++] });
+  }
+  assert.equal(p1.state().mini.stage, 'between');
+  assert.deepEqual(p1.state().mini.wins[first], 1);
+  assert.equal(p1.state().turn, -1);
+  assert.equal(env.alarms.get(code), Date.now() + 2500, 'an alarm is armed for the next round');
+  t.mock.timers.tick(3000);
+  await env.rooms.get(code)!.alarm();
+  await env.hub.settle();
+  assert.equal(p1.state().mini.round, 2);
+  assert.equal(p1.state().mini.stage, 'play');
+  assert.equal(p1.state().turn, 1 - first, 'the other player starts round 2');
+});
+
+test('minesweeper duel over sockets: bombs never reach a client before the game is over', async () => {
+  const env = createEnv();
+  const { p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'mines');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  const byseat = (n: number) => (p1.seat === n ? p1 : p2);
+  await byseat(p1.state().turn).send({ t: 'mg', a: 'open', cell: 14 });
+  const st = p2.state().mini;
+  assert.equal(st.cells[14].n, 0);
+  assert.equal(raw(p1).includes('"b":1') || raw(p2).includes('"b":1'), false, 'no bomb in any message so far');
+  assert.equal(st.cells.filter((c: any) => c).length, 1);
+  assert.equal(p2.state().phase, 'playing');
+});
+
+test('emoji quiz over sockets: the clue arrives on the alarm, an unanswered question times out, wrong answers are listed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const env = createEnv();
+  const { code, p1, p2 } = await startRoom(env, 'Alice', 'Bob', 'quiz');
+  await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
+  assert.equal(p1.state().turn, -1);
+  const mq = p1.state().mini;
+  assert.equal(mq.clue, null);
+  assert.equal(mq.answer, null);
+  t.mock.timers.tick(mq.startAt - Date.now() + 500);
+  await p2.send({ t: 'mg', a: 'answer', text: 'totally wrong zzz' });
+  assert.equal(p1.state().mini.wrong.length, 1);
+  t.mock.timers.tick(10_000);
+  await env.rooms.get(code)!.alarm();
+  await env.hub.settle();
+  assert.ok(p1.state().mini.clue, 'the written clue appears after 10 seconds');
+  t.mock.timers.tick(16_000);
+  await env.rooms.get(code)!.alarm();
+  await env.hub.settle();
+  const after = p1.state().mini;
+  assert.equal(after.stage, 'reveal');
+  assert.ok(after.answer, 'the answer is shown once the round is over');
+  assert.equal(after.last.winner, null);
+  assert.deepEqual(after.scores, [0, 0]);
+});

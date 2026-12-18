@@ -3,8 +3,8 @@
 // The Durable Object only forwards intents to `miniAction`/`miniTick` and broadcasts what comes out.
 import type { RoomState } from './engine';
 
-export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4';
-export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4'];
+export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz';
+export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz'];
 export const isGameId = (v: unknown): v is GameId => typeof v === 'string' && (GAME_IDS as readonly string[]).includes(v);
 
 type Fail = { ok: false; code: string; message: string };
@@ -27,6 +27,9 @@ export const CHAIN = { MIN_LEN: 3, MAX_LEN: 20, START_MS: 45_000, MIN_MS: 20_000
 // Chill timer: 2 minutes per drawing. The guesser may ask the drawer for 1 hint per round (a hinted guess scores HINT_PENALTY less).
 export const DRAW = { ROUNDS: 4, ROUND_MS: 120_000, REVEAL_MS: 6_000, MAX_HINT_LEN: 40, HINT_PENALTY: 20, MAX_STROKES: 250, MAX_POINTS: 6000, MAX_CHUNK: 80, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
 export const C4 = { COLS: 7, ROWS: 6 };
+export const TTT = { ROUNDS: 3, FIRST_TO: 2, NEXT_MS: 2500 };
+export const MINES = { COLS: 6, ROWS: 6, BOMBS: 6 };
+export const QUIZ = { ROUNDS: 10, START_MS: 3000, CLUE_MS: 10_000, ROUND_MS: 25_000, REVEAL_MS: 3500, MAX_GUESS_LEN: 40, KEEP_WRONG: 8 };
 
 // ---------------------------------------------------------------- state shapes
 export interface TugState {
@@ -49,7 +52,18 @@ const noHint = (): DrawHint => ({ status: 'none', text: null, pos: null });
 export interface C4State {
   kind: 'connect4'; board: number[]; moves: number; last: number | null; win: number[] | null; summary: string | null;
 }
-export type MiniState = TugState | ChainState | DrawState | C4State;
+export interface TttState {
+  kind: 'ttt'; board: number[]; round: number; wins: [number, number]; first: number; stage: 'play' | 'between'; nextAt: number;
+  win: number[] | null; last: { winner: number | null } | null; summary: string | null;
+}
+export interface MinesState {
+  kind: 'mines'; open: number[]; by: number[]; bomb: number[]; placed: boolean; item: number[]; bname: number[]; hit: number | null; last: number | null; summary: string | null;
+}
+export interface QuizState {
+  kind: 'quiz'; round: number; scores: [number, number]; order: number[]; stage: 'ask' | 'reveal'; startAt: number; clueAt: number; endAt: number; revealUntil: number;
+  clueOut: boolean; wrong: { seat: number; text: string }[]; last: { name: string; winner: number | null } | null; summary: string | null;
+}
+export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState;
 
 // ---------------------------------------------------------------- helpers
 function finishMini(s: RoomState, winner: number | null, summary: string, now: number): void {
@@ -89,6 +103,27 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
       s.mg = { kind: 'draw', round: 1, scores: [0, 0], drawer: first, word, used: [word], stage: 'draw', endAt: now + DRAW.ROUND_MS, revealUntil: 0, strokes: [], points: 0, guesses: [], skipUsed: false, last: null, summary: null, hint: noHint() };
       break;
     }
+    case 'tictactoe':
+      s.mg = { kind: 'ttt', board: new Array(9).fill(0), round: 1, wins: [0, 0], first, stage: 'play', nextAt: 0, win: null, last: null, summary: null };
+      break;
+    case 'mines': {
+      const n = MINES.COLS * MINES.ROWS;
+      const perm = shuffle(MINE_ITEMS.map((_, i) => i), rand);
+      s.mg = {
+        kind: 'mines', open: new Array(n).fill(0), by: new Array(n).fill(-1), bomb: new Array(n).fill(0), placed: false,
+        item: Array.from({ length: n }, (_, i) => perm[i % perm.length]),
+        bname: Array.from({ length: n }, () => Math.floor(rand() * MINE_BOMBS.length)),
+        hit: null, last: null, summary: null,
+      };
+      break;
+    }
+    case 'quiz': {
+      s.turn = -1; // everybody answers at the same time
+      const order = shuffle(QUIZ_QUESTIONS.map((_, i) => i), rand).slice(0, QUIZ.ROUNDS);
+      s.mg = { kind: 'quiz', round: 1, scores: [0, 0], order, stage: 'ask', startAt: 0, clueAt: 0, endAt: 0, revealUntil: 0, clueOut: false, wrong: [], last: null, summary: null };
+      quizBegin(s.mg, now + QUIZ.START_MS);
+      break;
+    }
     default:
       s.mg = null;
   }
@@ -102,6 +137,8 @@ export function miniDeadline(s: RoomState): number | null {
     case 'tug': return m.endAt;
     case 'chain': return m.deadline;
     case 'draw': return m.stage === 'draw' ? m.endAt : m.revealUntil;
+    case 'ttt': return m.stage === 'between' ? m.nextAt : null;
+    case 'quiz': return m.stage === 'reveal' ? m.revealUntil : m.clueOut ? m.endAt : m.clueAt;
     default: return null;
   }
 }
@@ -112,7 +149,7 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
   if (!m || s.game === 'wordduel') return fail('wrong_game', 'This room is not running a mini game.');
   if (typeof msg.a !== 'string') return fail('bad_message', 'Missing action.');
   // late taps / strokes that cross the final result on the wire are harmless: ignore them quietly
-  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
+  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The game has not started.');
   let r: MiniOutcome | Fail;
   switch (m.kind) {
@@ -120,6 +157,9 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
     case 'chain': r = chainAction(s, m, seat, msg, now, rand); break;
     case 'tug': r = tugAction(s, m, seat, msg, now); break;
     case 'draw': r = drawAction(s, m, seat, msg, now, rand); break;
+    case 'ttt': r = tttAction(s, m, seat, msg, now); break;
+    case 'mines': r = minesAction(s, m, seat, msg, now, rand); break;
+    case 'quiz': r = quizAction(s, m, seat, msg, now); break;
   }
   if ('ok' in r) return r;
   if (r.changed || r.light) s.lastActivity = now;
@@ -133,6 +173,8 @@ export function miniTick(s: RoomState, now: number, rand: () => number = Math.ra
     case 'tug': return tugTick(s, m, now);
     case 'chain': return chainTick(s, m, now);
     case 'draw': return drawTick(s, m, now, rand);
+    case 'ttt': return tttTick(s, m, now);
+    case 'quiz': return quizTick(s, m, now);
     default: return NOTHING;
   }
 }
@@ -488,6 +530,236 @@ function drawTick(s: RoomState, m: DrawState, now: number, rand: () => number): 
   return { changed: true, finished: false, events: [{ kind: 'round_start', drawer: m.drawer }] };
 }
 
+// ---------------------------------------------------------------- shared: shuffle
+function shuffle<T>(arr: T[], rand: () => number): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// ---------------------------------------------------------------- Tic-Tac-Toe (best of 3)
+// Seat 0 plays X, seat 1 plays O for the whole match; the player who starts a round alternates.
+const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+export function tttLine(board: number[]): number[] | null {
+  for (const l of TTT_LINES) { const v = board[l[0]]; if (v && v === board[l[1]] && v === board[l[2]]) return l; }
+  return null;
+}
+
+function tttEndRound(s: RoomState, m: TttState, winner: number | null, now: number, events: MiniEvent[]): MiniOutcome {
+  if (winner !== null) m.wins[winner]++;
+  m.last = { winner };
+  events.push({ kind: 'round', winner, reason: 'line', round: m.round });
+  const decided = m.wins[0] >= TTT.FIRST_TO || m.wins[1] >= TTT.FIRST_TO;
+  if (decided || m.round >= TTT.ROUNDS) {
+    const w = m.wins[0] === m.wins[1] ? null : m.wins[0] > m.wins[1] ? 0 : 1;
+    const hi = Math.max(m.wins[0], m.wins[1]), lo = Math.min(m.wins[0], m.wins[1]);
+    finishMini(s, w, w === null ? `Tied ${hi}-${lo}. Nobody could break the deadlock!` : `${s.players[w].nickname} wins ${hi}-${lo}!`, now);
+    return { changed: true, finished: true, events };
+  }
+  m.stage = 'between';
+  m.nextAt = now + TTT.NEXT_MS;
+  s.turn = -1; // nobody's turn while the finished board is on show
+  return { changed: true, finished: false, events };
+}
+
+function tttAction(s: RoomState, m: TttState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'place') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'play') return NOTHING; // a click that crossed the end of the round on the wire
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  const cell = msg.cell;
+  if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell > 8) return fail('invalid_move', 'Pick one of the 9 squares.');
+  if (m.board[cell] !== 0) return fail('cell_taken', 'That square is already taken.');
+  m.board[cell] = seat + 1;
+  s.players[seat].attempts++;
+  const events: MiniEvent[] = [{ kind: 'place', seat, cell }];
+  const line = tttLine(m.board);
+  if (line) { m.win = line; return tttEndRound(s, m, seat, now, events); }
+  if (m.board.every((v) => v !== 0)) return tttEndRound(s, m, null, now, events);
+  s.turn = other(seat);
+  s.turnNumber++;
+  return { changed: true, finished: false, events };
+}
+
+function tttTick(s: RoomState, m: TttState, now: number): MiniOutcome {
+  if (m.stage !== 'between' || now < m.nextAt) return NOTHING;
+  m.round++;
+  m.board = new Array(9).fill(0);
+  m.win = null;
+  m.first = other(m.first);
+  m.stage = 'play';
+  m.nextAt = 0;
+  s.turn = m.first;
+  s.turnNumber++;
+  return { changed: true, finished: false, events: [{ kind: 'round_start', drawer: m.first }] };
+}
+
+// ---------------------------------------------------------------- Minesweeper Duel (student edition)
+// Every box hides a student thing. Some boxes hide a "bomb" (a bad day at uni). You take turns opening boxes; whoever opens
+// a bomb loses. A safe box shows how many bombs hide in the (up to 8) boxes around it. The very first box is always safe,
+// and so are all its neighbours, so the game never ends on move one. Bombs are placed on that first move and never leave the server.
+export const MINE_ITEMS: [string, string][] = [
+  ['✏️', 'Pencil'], ['🖊️', 'Pen'], ['📒', 'Notes'], ['☕', 'Chai'], ['🥟', 'Samosa'], ['🧮', 'Calculator'], ['🎫', 'Bus Pass'], ['🔋', 'Power Bank'],
+  ['🎧', 'Headphones'], ['💻', 'Laptop'], ['🎒', 'Backpack'], ['🪪', 'ID Card'], ['🖍️', 'Highlighter'], ['📏', 'Ruler'], ['✂️', 'Scissors'], ['📎', 'Paper Clip'],
+  ['📚', 'Library Book'], ['📱', 'Mobile'], ['🔌', 'Charger'], ['⏰', 'Alarm Clock'], ['🧃', 'Juice Box'], ['🍛', 'Biryani'], ['🥪', 'Sandwich'], ['🍟', 'Fries'],
+  ['🍪', 'Biscuits'], ['🥤', 'Cold Drink'], ['🧴', 'Water Bottle'], ['☂️', 'Umbrella'], ['🚲', 'Bicycle'], ['🔦', 'Torch'], ['🖨️', 'Printer'], ['🗓️', 'Timetable'],
+  ['🍕', 'Pizza'], ['🧢', 'Cap'], ['🍱', 'Lunch Box'], ['🗒️', 'Sticky Notes'], ['📓', 'Diary'], ['🎓', 'Degree'],
+];
+export const MINE_BOMBS: [string, string][] = [
+  ['📝', 'Surprise Test'], ['🕯️', 'Load Shedding'], ['📋', 'Short Attendance'], ['⏳', 'Assignment Deadline'], ['💸', 'Fee Challan'],
+  ['📵', 'Wi-Fi Down'], ['🪫', 'Dead Battery'], ['🚦', 'Traffic Jam'], ['🧑‍🏫', 'Teacher Checking Bags'], ['🌧️', 'Rain on Exam Day'],
+];
+
+function mineNeighbors(i: number): number[] {
+  const r = Math.floor(i / MINES.COLS), c = i % MINES.COLS, out: number[] = [];
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    if (!dr && !dc) continue;
+    const rr = r + dr, cc = c + dc;
+    if (rr >= 0 && rr < MINES.ROWS && cc >= 0 && cc < MINES.COLS) out.push(rr * MINES.COLS + cc);
+  }
+  return out;
+}
+
+function minesAction(s: RoomState, m: MinesState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (msg.a !== 'open') return fail('unknown_action', 'Unknown action.');
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  const n = MINES.COLS * MINES.ROWS;
+  const cell = msg.cell;
+  if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell >= n) return fail('invalid_move', 'Pick one of the boxes.');
+  if (m.open[cell]) return fail('already_open', 'That box is already open.');
+  if (!m.placed) { // first move: no bomb in this box or next to it
+    const banned = new Set([cell, ...mineNeighbors(cell)]);
+    for (const i of shuffle([...Array(n).keys()].filter((x) => !banned.has(x)), rand).slice(0, MINES.BOMBS)) m.bomb[i] = 1;
+    m.placed = true;
+  }
+  m.open[cell] = 1;
+  m.by[cell] = seat;
+  m.last = cell;
+  s.players[seat].attempts++;
+  if (m.bomb[cell]) {
+    m.hit = cell;
+    s.players[seat].wrong++;
+    const name = MINE_BOMBS[m.bname[cell]][1];
+    finishMini(s, other(seat), `${s.players[seat].nickname} opened "${name}"! ${s.players[other(seat)].nickname} wins!`, now);
+    return { changed: true, finished: true, events: [{ kind: 'open', seat, cell, bomb: true, name }] };
+  }
+  s.players[seat].correct++;
+  const events: MiniEvent[] = [{ kind: 'open', seat, cell, bomb: false }];
+  const safeOpen = m.open.reduce((a, v, i) => a + (v && !m.bomb[i] ? 1 : 0), 0);
+  if (safeOpen >= n - MINES.BOMBS) {
+    finishMini(s, null, 'Every safe box is open and nobody hit a bomb. It is a draw!', now);
+    return { changed: true, finished: true, events };
+  }
+  s.turn = other(seat);
+  s.turnNumber++;
+  return { changed: true, finished: false, events };
+}
+
+// ---------------------------------------------------------------- Emoji / Icon Quiz (student objects)
+// Both players answer at the same time. The emoji shows right away, a written clue appears after 10 s. First correct answer scores.
+export interface QuizQ { e: string; name: string; alt: string[]; clue: string }
+export const QUIZ_QUESTIONS: QuizQ[] = [
+  { e: '🧮', name: 'Calculator', alt: [], clue: 'Maths paper ka best friend.' },
+  { e: '🚌', name: 'Bus', alt: ['coaster', 'van'], clue: 'Takes you to university every morning.' },
+  { e: '🍽️🥪', name: 'Canteen', alt: ['cafeteria', 'cafe'], clue: 'Where students eat between classes.' },
+  { e: '🖊️', name: 'Pen', alt: ['ballpen', 'ballpoint', 'ballpoint pen'], clue: 'Used to write answers in the exam.' },
+  { e: '📒', name: 'Notebook', alt: ['notes', 'copy', 'register'], clue: 'You copy the lecture into this.' },
+  { e: '☕', name: 'Chai', alt: ['tea'], clue: 'The favourite drink of every study break.' },
+  { e: '🥟', name: 'Samosa', alt: ['samosay'], clue: 'Triangle snack that is always sold out at the canteen.' },
+  { e: '🔋', name: 'Power Bank', alt: ['powerbank'], clue: 'Saves your phone when it hits 1%.' },
+  { e: '🎧', name: 'Headphones', alt: ['headphone', 'earphones', 'earphone', 'earbuds'], clue: 'You wear them on your ears to block the noise.' },
+  { e: '💻', name: 'Laptop', alt: ['computer', 'notebook computer'], clue: 'Used for assignments and for Netflix.' },
+  { e: '🎒', name: 'Backpack', alt: ['bag', 'schoolbag', 'school bag', 'bagpack'], clue: 'You carry your books in this.' },
+  { e: '🪪', name: 'ID Card', alt: ['idcard', 'student card', 'studentcard', 'card'], clue: 'The guard at the gate asks for this.' },
+  { e: '🖍️', name: 'Highlighter', alt: ['marker', 'highlighters'], clue: 'Makes the important lines yellow.' },
+  { e: '📏', name: 'Ruler', alt: ['scale', 'foot ruler'], clue: 'Draws straight lines.' },
+  { e: '✂️', name: 'Scissors', alt: ['scissor', 'qainchi'], clue: 'Cuts paper, chart and sometimes classes.' },
+  { e: '📎', name: 'Paper Clip', alt: ['paperclip', 'clip'], clue: 'Holds your pages together.' },
+  { e: '📚', name: 'Books', alt: ['book', 'library', 'textbooks'], clue: 'A pile of these is waiting before finals.' },
+  { e: '🏫', name: 'University', alt: ['school', 'college', 'campus', 'varsity'], clue: 'The place where all the classes happen.' },
+  { e: '📱', name: 'Mobile', alt: ['phone', 'mobile phone', 'cellphone', 'smartphone'], clue: 'Always in your hand, even in class.' },
+  { e: '🔌', name: 'Charger', alt: ['plug', 'cable', 'adapter'], clue: 'Your phone is asking for this.' },
+  { e: '⏰', name: 'Alarm Clock', alt: ['alarm', 'clock'], clue: 'Wakes you up for the 8am class (and gets snoozed).' },
+  { e: '🎓', name: 'Degree', alt: ['graduation', 'convocation', 'graduate'], clue: 'What you get after years of hard work.' },
+  { e: '📝', name: 'Exam', alt: ['test', 'paper', 'quiz', 'surprise test'], clue: 'Everyone dreams about forgetting to study for this.' },
+  { e: '🧃', name: 'Juice Box', alt: ['juice', 'juicebox'], clue: 'A small box with a straw.' },
+  { e: '🍛', name: 'Biryani', alt: ['biriyani'], clue: 'The best lunch on Friday.' },
+  { e: '🥪', name: 'Sandwich', alt: ['sandwhich', 'club sandwich'], clue: 'Two slices of bread with something in the middle.' },
+  { e: '🍟', name: 'Fries', alt: ['french fries', 'chips'], clue: 'Crispy potato sticks with ketchup.' },
+  { e: '🚲', name: 'Bicycle', alt: ['bike', 'cycle'], clue: 'Two wheels, no petrol.' },
+  { e: '☂️', name: 'Umbrella', alt: ['chatri', 'chhatri'], clue: 'Keeps you dry on the way to class.' },
+  { e: '🕯️🔌', name: 'Load Shedding', alt: ['loadshedding', 'power cut', 'powercut', 'light gayi', 'no electricity'], clue: 'When the electricity disappears at the worst time.' },
+  { e: '📶', name: 'WiFi', alt: ['wi-fi', 'wi fi', 'internet', 'wifi router'], clue: 'Everyone asks for the password.' },
+  { e: '🧑‍🏫', name: 'Teacher', alt: ['sir', 'miss', 'professor', 'lecturer', 'madam'], clue: 'Stands in front of the class and explains.' },
+  { e: '🧴', name: 'Water Bottle', alt: ['bottle', 'waterbottle', 'water'], clue: 'You refill it at the water cooler.' },
+  { e: '🍪', name: 'Biscuit', alt: ['biscuits', 'cookie', 'cookies'], clue: 'Goes very well with chai.' },
+  { e: '🖨️', name: 'Printer', alt: ['print', 'photocopier'], clue: 'Runs out of ink right before the deadline.' },
+  { e: '📋✅', name: 'Attendance', alt: ['attendance sheet', 'roll call', 'roll number'], clue: 'The teacher calls your name and you say "present".' },
+  { e: '🗓️', name: 'Timetable', alt: ['time table', 'schedule', 'datesheet', 'date sheet'], clue: 'Tells you which class is when.' },
+  { e: '🥤', name: 'Cold Drink', alt: ['colddrink', 'soda', 'soft drink', 'pepsi', 'cola', 'coke'], clue: 'Fizzy and cold, sold in a bottle.' },
+  { e: '🏆', name: 'Trophy', alt: ['cup', 'prize', 'medal'], clue: 'You win this on sports day.' },
+  { e: '🔦', name: 'Torch', alt: ['flashlight', 'flash light'], clue: 'Handy when the lights go out.' },
+];
+
+function quizBegin(m: QuizState, startAt: number): void {
+  m.stage = 'ask';
+  m.startAt = startAt;
+  m.clueAt = startAt + QUIZ.CLUE_MS;
+  m.endAt = startAt + QUIZ.ROUND_MS;
+  m.revealUntil = 0;
+  m.clueOut = false;
+  m.wrong = [];
+}
+const quizQ = (m: QuizState): QuizQ => QUIZ_QUESTIONS[m.order[m.round - 1]];
+export const quizIsCorrect = (q: QuizQ, text: string): boolean => {
+  const g = normGuess(text);
+  return !!g && [q.name, ...q.alt].some((a) => normGuess(a) === g);
+};
+
+function quizReveal(m: QuizState, winner: number | null, now: number): MiniOutcome {
+  const q = quizQ(m);
+  m.stage = 'reveal';
+  m.revealUntil = now + QUIZ.REVEAL_MS;
+  m.last = { name: q.name, winner };
+  return { changed: true, finished: false, events: [{ kind: 'qresult', winner, name: q.name }] };
+}
+
+function quizAction(s: RoomState, m: QuizState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'answer') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'ask' || now < m.startAt) return NOTHING; // too early, or the round was just decided
+  if (now >= m.endAt) return quizTick(s, m, now);
+  if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type an answer.');
+  const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, QUIZ.MAX_GUESS_LEN);
+  if (!normGuess(text)) return fail('invalid_guess', 'Type an answer.');
+  s.players[seat].attempts++;
+  if (quizIsCorrect(quizQ(m), text)) {
+    m.scores[seat]++;
+    s.players[seat].correct++;
+    return quizReveal(m, seat, now);
+  }
+  s.players[seat].wrong++;
+  m.wrong.push({ seat, text });
+  if (m.wrong.length > QUIZ.KEEP_WRONG) m.wrong.shift();
+  return { changed: true, finished: false, events: [{ kind: 'wrong_answer', seat, text }] };
+}
+
+function quizTick(s: RoomState, m: QuizState, now: number): MiniOutcome {
+  if (m.stage === 'ask') {
+    if (now >= m.endAt) return quizReveal(m, null, now);
+    if (!m.clueOut && now >= m.clueAt) { m.clueOut = true; return { changed: true, finished: false, events: [{ kind: 'clue' }] }; }
+    return NOTHING;
+  }
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= QUIZ.ROUNDS) {
+    const [a, b] = m.scores;
+    const w = a === b ? null : a > b ? 0 : 1;
+    finishMini(s, w, w === null ? `A tie at ${a} points each!` : `${s.players[w].nickname} wins ${Math.max(a, b)} to ${Math.min(a, b)}!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  quizBegin(m, now);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
 // ---------------------------------------------------------------- personalised view (never leaks the secret word)
 export function miniView(s: RoomState, seat: number, now: number) {
   const m = s.mg;
@@ -501,6 +773,28 @@ export function miniView(s: RoomState, seat: number, now: number) {
         hintsLeft: CHAIN.HINTS_PER_GAME - (m.hintsUsed?.[seat] ?? 0), hint: m.hint && m.hint.seat === seat && m.hint.need === m.need ? m.hint.text : null }; // the opponent never sees your hint
     case 'tug':
       return { ...base, round: m.round, rounds: TUG.MAX_ROUNDS, firstTo: TUG.FIRST_TO, wins: m.wins, pos: m.pos, winPos: TUG.WIN_POS, taps: m.taps, total: m.total, startAt: m.startAt, endAt: m.endAt, last: m.lastRound, roundMs: TUG.ROUND_MS, serverNow: now };
+    case 'ttt':
+      return { ...base, board: m.board, round: m.round, rounds: TTT.ROUNDS, firstTo: TTT.FIRST_TO, wins: m.wins, first: m.first, stage: m.stage, win: m.win, last: m.last };
+    case 'mines': {
+      const done = s.phase === 'finished';
+      const near = (i: number) => (m.placed ? mineNeighbors(i).reduce((a, j) => a + m.bomb[j], 0) : 0);
+      const cells = m.open.map((o, i) => {
+        if (!o) return done && m.bomb[i] ? { b: 1, e: MINE_BOMBS[m.bname[i]][0], t: MINE_BOMBS[m.bname[i]][1], shown: 1 } : null; // bombs stay secret until the game is over
+        if (m.bomb[i]) return { b: 1, e: MINE_BOMBS[m.bname[i]][0], t: MINE_BOMBS[m.bname[i]][1], by: m.by[i] };
+        return { e: MINE_ITEMS[m.item[i]][0], t: MINE_ITEMS[m.item[i]][1], n: near(i), by: m.by[i] };
+      });
+      const safeOpen = m.open.reduce((a, v, i) => a + (v && !m.bomb[i] ? 1 : 0), 0);
+      return { ...base, cols: MINES.COLS, rows: MINES.ROWS, cells, bombs: MINES.BOMBS, hit: m.hit, last: m.last, opened: safeOpen, safe: MINES.COLS * MINES.ROWS - MINES.BOMBS };
+    }
+    case 'quiz': {
+      const q = quizQ(m);
+      const reveal = m.stage === 'reveal' || s.phase === 'finished';
+      return {
+        ...base, round: m.round, rounds: QUIZ.ROUNDS, scores: m.scores, stage: m.stage, startAt: m.startAt, clueAt: m.clueAt, endAt: m.endAt, revealUntil: m.revealUntil, roundMs: QUIZ.ROUND_MS,
+        e: q.e, clue: m.clueOut || reveal ? q.clue : null,
+        shape: q.name.replace(/[A-Za-z]/g, '_'), answer: reveal ? q.name : null, wrong: m.wrong, last: m.last, serverNow: now,
+      };
+    }
     case 'draw': {
       const reveal = m.stage === 'reveal' || s.phase === 'finished';
       const showWord = seat === m.drawer || reveal;

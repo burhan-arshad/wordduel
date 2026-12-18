@@ -25,6 +25,9 @@ Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/D
 | Draw & Guess | One draws a secret word live, the other guesses; 4 rounds of 2 minutes, roles swap; the guesser can ask the drawer for 1 hint per word |
 | Tug of War | Tap as fast as you can (a long rope: it takes many taps), best of 3 rounds of 12 s |
 | Word Chain | Each word starts with the last letter of the previous one; 45 s per word, shrinking slowly; 2 hints per game for any letter |
+| Minesweeper Duel | Student edition: take turns opening boxes (Pen, Chai, Samosa...). Open a bomb (Surprise Test, Load Shedding...) and you lose |
+| Tic-Tac-Toe | Classic 3x3, best of 3 rounds, X and O have their own colours |
+| Emoji Quiz | Guess student things from emoji and clues; the first correct answer scores, 10 questions |
 
 All games share the room link, chat, synced YouTube music, rematch, "your turn" alert and a per-game leaderboard. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
 
