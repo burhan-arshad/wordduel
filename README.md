@@ -95,6 +95,7 @@ Every game works with 2, 3 or 4 players. The host picks the room size when creat
 | Memory Match | Bigger board (5x4 / 6x4); most pairs wins. |
 | Word Scramble | All answer at once; first correct answer scores. |
 | Emoji Charades | Everybody describes twice; anybody can guess. |
+| Typing Race / Word Guess / Code Quiz / Crack the Code | Everybody plays the same round; the first one to finish or answer scores. Crack the Code goes in turns. |
 
 **Database:** run the new migration (`migrations/0003_multiplayer.sql`) once: `npm run db:migrate:remote` (and `db:migrate:local` for local testing). It adds the player count to `game_matches` and lets `match_statistics` store seats 0-3.
 
@@ -105,3 +106,13 @@ Every game works with 2, 3 or 4 players. The host picks the room size when creat
 - **Memory Match:** flip two cards, find pairs; a match gives another turn. 4x4 / 5x4 / 6x4 cards for 2 / 3 / 4 players.
 - **Word Scramble:** unscramble the letters; category shown at once, the first letter after 12 seconds; another real word with the same letters also counts.
 - **Emoji Charades:** like Draw & Guess, but the describer can only use emoji (up to 10) to hint at a secret phrase.
+
+## Games for CS students
+
+- **Typing Race:** everybody types the same code line, command or quote; finishing first gives the most points. The server checks the text and caps the typing speed, so pasting does not work. 3 rounds.
+- **Word Guess:** a secret 5 letter word, 6 guesses each, real dictionary words only. Green / yellow / grey clues. You see your own letters, the others only see your colours.
+- **Code Quiz:** guess the output of Python, JavaScript and C snippets, plus CS trivia (bits, algorithms, networks, Git). First correct answer scores; a wrong answer locks you out of that question.
+- **Crack the Code:** Bulls and Cows. Find the hidden 4 digit code; everybody sees all guesses.
+
+All four work with 2, 3 and 4 players. Add your own typing texts in `TYPING_TEXTS` and quiz questions in `CODE_QUESTIONS` (`src/game/games.ts`).
+

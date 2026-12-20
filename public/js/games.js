@@ -47,6 +47,22 @@ export const GAME_META = {
     id: 'charades', name: 'Emoji Charades', tag: 'Party', icon: 'smile', tagline: 'Describe a secret phrase using only emoji. Others guess!',
     rules: ['One player gets a secret phrase and can only use emoji (up to 10) to describe it.', 'Everybody else guesses. The category and the number of letters are shown.', 'The faster the guess, the more points for the guesser and the describer.', 'Everybody describes twice. Most points wins.'],
   },
+  typing: {
+    id: 'typing', name: 'Typing Race', tag: 'CS', icon: 'keyboard', tagline: 'Type the code or sentence faster than everybody else.',
+    rules: ['3 rounds. Everybody gets the same text (code lines, commands, quotes).', 'Type it exactly. Green is correct, red is a mistake you must fix.', 'Finish first for 5 points, then 3, 2 and 1. Pasting does not work.', 'The most points after 3 rounds wins.'],
+  },
+  wordle: {
+    id: 'wordle', name: 'Word Guess', tag: 'CS', icon: 'type', tagline: 'Find the secret 5 letter word. Green, yellow, grey clues.',
+    rules: ['A secret 5 letter word. You all guess at the same time, 6 guesses each, real words only.', 'Green = right letter, right place. Yellow = in the word, wrong place. Grey = not in the word.', 'You see your own letters, the others only see your colours.', 'The first to find the word wins the round (fewer guesses = more points). 5 rounds, most points wins.'],
+  },
+  codequiz: {
+    id: 'codequiz', name: 'Code Quiz', tag: 'CS', icon: 'code', tagline: 'Guess the output of the code. Python, JS, C, Git and more.',
+    rules: ['10 questions: what does this code print, plus CS trivia (binary, networks, algorithms, Git).', 'Tap the right answer first. Faster = more points.', 'A wrong answer locks you out of that question.', 'Most points wins.'],
+  },
+  bulls: {
+    id: 'bulls', name: 'Crack the Code', tag: 'CS', icon: 'key', tagline: 'Find the hidden 4 digit code (Bulls and Cows).',
+    rules: ['The computer hides a code of 4 different digits.', 'Take turns guessing. A bull = right digit in the right place. A cow = right digit in the wrong place.', 'Everybody sees every guess, so use the clues!', 'First to crack the code wins. Each player has 8 guesses.'],
+  },
 };
 
 export const DRAW_COLORS = ['#ffffff', '#ff4d7a', '#ff9f43', '#fbbf24', '#34d399', '#38bdf8', '#0d0c12']; // the last one is the eraser (paper colour)
@@ -801,6 +817,200 @@ export function createGames(ctx) {
     });
   }
 
+  // ---------------------------------------------------------------- Typing Race
+  function screenTyping() {
+    const roundLine = h('div', { class: 'sub' });
+    const textEl = h('div', { class: 'typetext', 'aria-label': 'Text to type' });
+    const count = h('div', { class: 'quizcount', hidden: true });
+    const bars = h('div', { class: 'tugbars' });
+    const reveal = h('div', { class: 'quizreveal', hidden: true });
+    const input = h('input', { type: 'text', class: 'typeinput', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Type here', placeholder: 'Start typing when the countdown ends…' });
+    input.addEventListener('paste', (e) => e.preventDefault());
+    input.addEventListener('drop', (e) => e.preventDefault());
+    const st0 = strip((seat, st) => [h('span', {}, 'Points '), h('b', {}, String(st.mini.scores[seat]))]);
+    let lastRound = 0, lastBeep = null, lastSent = '', timer = null, target = '';
+    const common = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; };
+    function paintText() {
+      const typed = input.value, ok = common(typed, target);
+      textEl.replaceChildren(...[...target].map((ch, i) => h('span', { class: `tch${i < ok ? ' ok' : i < typed.length ? ' bad' : ''}${i === typed.length ? ' cur' : ''}` }, ch === ' ' ? '\u00a0' : ch)));
+    }
+    function sendNow() { timer = null; const t = input.value; if (t === lastSent) return; lastSent = t; send({ t: 'mg', a: 'type', text: t }); }
+    input.addEventListener('input', () => {
+      paintText();
+      if (input.value === target) { if (timer) clearTimeout(timer); sendNow(); } else if (!timer) timer = setTimeout(sendNow, 120); // at most ~8 updates per second
+    });
+    const paintStart = () => {
+      const m = S.st?.mini;
+      if (!m || S.st.phase !== 'playing') return;
+      const left = m.startAt - srvNow();
+      const wait = m.stage === 'type' && left > 0;
+      count.hidden = !(wait && m.round === 1);
+      if (!count.hidden) { const n = Math.ceil(left / 1000); count.textContent = String(n); if (lastBeep !== n) { lastBeep = n; sfx.tick(); } }
+      const mineDone = m.done[S.st.seat];
+      input.disabled = !(m.stage === 'type' && left <= 0 && !mineDone);
+      if (!input.disabled && document.activeElement !== input && m.round !== lastRound) { input.focus({ preventScroll: true }); }
+    };
+    every(roundLine, 100, paintStart);
+    const el = h('div', { class: 'stack game typing' }, st0.el, h('div', { class: 'card quizcard' }, roundLine, textEl, input, count), bars, reveal);
+    show('game', el, (st) => {
+      const m = st.mini;
+      st0.update(st, null);
+      if (m.round !== lastRound) { lastRound = m.round; input.value = ''; lastSent = ''; lastBeep = null; }
+      target = m.text;
+      roundLine.textContent = `Round ${m.round} of ${m.rounds}  -  finish first for the most points`;
+      paintText();
+      const len = m.text.length;
+      bars.replaceChildren(...st.players.map((p, i) => {
+        const place = m.order.indexOf(i);
+        const wpm = m.last?.wpm?.[i];
+        return h('div', { class: `tugbar s${i}${i === st.seat ? ' me' : ''}` }, avatar(p.avatar, 26),
+          h('div', { class: 'tbtrack' }, h('i', { style: `width:${Math.min(100, (m.pos[i] / len) * 100)}%` })),
+          h('b', {}, `${Math.round((m.pos[i] / len) * 100)}%`),
+          h('span', { class: `lead ${m.done[i] ? 'ok' : 'sub'}` }, m.done[i] ? `#${place + 1}${m.stage === 'reveal' && wpm ? ` ${wpm} wpm` : ''}` : ''));
+      }));
+      reveal.hidden = m.stage !== 'reveal' || !m.last;
+      if (!reveal.hidden) {
+        const o = m.last.order;
+        reveal.replaceChildren(h('div', { class: 'sub' }, o.length ? `${o.map((i, k) => `${k + 1}. ${i === st.seat ? 'You' : nick(st, i)} (${m.last.wpm[i]} wpm)`).join('   ')}` : 'Nobody finished in time.'),
+          m.last.gain[st.seat] ? h('div', { class: 'ok' }, `+${m.last.gain[st.seat]} points for you`) : null);
+      }
+      paintStart();
+    });
+  }
+
+  // ---------------------------------------------------------------- Word Guess
+  function screenWordle() {
+    const roundLine = h('div', { class: 'sub' });
+    const grid = h('div', { class: 'wgrid', 'aria-label': 'Your guesses' });
+    const letters = h('div', { class: 'wletters' });
+    const others = h('div', { class: 'wothers' });
+    const bar = timerBar();
+    const reveal = h('div', { class: 'quizreveal', hidden: true });
+    const input = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'send', placeholder: 'Type a 5 letter word…', 'aria-label': 'Your guess', maxlength: 5 });
+    const btn = h('button', { class: 'btn primary', type: 'submit' }, icon('send'), 'Guess');
+    const form = h('form', { class: 'guessform' }, input, btn);
+    form.onsubmit = (e) => { e.preventDefault(); const t = input.value.trim(); if (t.length !== 5) { toast('A guess has exactly 5 letters.', 'warn'); return; } if (send({ t: 'mg', a: 'guess', text: t })) input.value = ''; input.focus({ preventScroll: true }); };
+    input.addEventListener('input', () => { input.value = input.value.replace(/[^a-zA-Z]/g, ''); paintTyped(); });
+    const st0 = strip((seat, st) => [h('span', {}, 'Points '), h('b', {}, String(st.mini.scores[seat])), h('span', {}, ` · ${st.mini.others[seat] ? st.mini.others[seat].length : st.mini.mine.length}/${st.mini.maxGuesses}`)]);
+    let rows = [], lastRound = 0, maxG = 6, mineLen = 0;
+    function build(maxGuesses) {
+      maxG = maxGuesses;
+      rows = Array.from({ length: maxGuesses }, () => Array.from({ length: 5 }, () => h('span', { class: 'wcell' })));
+      grid.replaceChildren(...rows.map((r) => h('div', { class: 'wrow' }, ...r)));
+    }
+    function paintTyped() { // the row being typed (not sent yet)
+      if (mineLen >= maxG) return;
+      const t = input.value.toUpperCase();
+      rows[mineLen].forEach((c, i) => { c.textContent = t[i] ?? ''; c.className = `wcell${t[i] ? ' typing' : ''}`; });
+    }
+    const el = h('div', { class: 'stack game wordle' }, st0.el, h('div', { class: 'card quizcard' }, roundLine, grid, letters, bar.el, reveal), form, others);
+    show('game', el, (st) => {
+      const m = st.mini;
+      const playing = m.stage === 'play' && st.phase === 'playing';
+      st0.update(st, null);
+      if (rows.length !== m.maxGuesses) build(m.maxGuesses);
+      if (m.round !== lastRound) { lastRound = m.round; input.value = ''; }
+      mineLen = m.mine.length;
+      roundLine.textContent = `Word ${m.round} of ${m.rounds}  -  guess ${Math.min(mineLen + 1, m.maxGuesses)} of ${m.maxGuesses}`;
+      const best = {};
+      rows.forEach((r, ri) => r.forEach((c, ci) => {
+        const g = m.mine[ri];
+        if (g) { c.textContent = g.word[ci].toUpperCase(); c.className = `wcell wc${g.fb[ci]}`; best[g.word[ci]] = Math.max(best[g.word[ci]] ?? 0, g.fb[ci] + 1); }
+        else { c.textContent = ''; c.className = 'wcell'; }
+      }));
+      paintTyped();
+      letters.replaceChildren(...'abcdefghijklmnopqrstuvwxyz'.split('').map((ch) => h('span', { class: `wl wl${best[ch] ?? 0}` }, ch.toUpperCase())));
+      others.replaceChildren(...st.players.map((p, i) => (i === st.seat ? null : h('div', { class: 'wother' }, avatar(p.avatar, 22), h('span', { class: 'n' }, p.nickname),
+        h('div', { class: 'wmini' }, ...m.others[i].map((fb) => h('div', { class: 'wmrow' }, ...fb.map((v) => h('i', { class: `wc${v}` })))))))).filter(Boolean));
+      const out = mineLen >= m.maxGuesses;
+      input.disabled = !playing || out; btn.disabled = !playing || out;
+      input.placeholder = out ? 'No guesses left. Wait for the others…' : 'Type a 5 letter word…';
+      reveal.hidden = m.stage !== 'reveal' || !m.last;
+      if (!reveal.hidden) {
+        const w = m.last.winner;
+        reveal.replaceChildren(h('div', { class: w === st.seat ? 'ok' : 'sub' }, w === null ? 'Nobody found it!' : w === st.seat ? 'You found it first!' : `${nick(st, w)} found it first.`), h('div', { class: 'revword' }, String(m.answer).toUpperCase()));
+      }
+      bar.set(playing ? () => (m.endAt - srvNow()) / m.roundMs : null);
+      if (playing && !input.disabled && document.activeElement?.tagName !== 'INPUT') setTimeout(() => input.focus({ preventScroll: true }), 60);
+    });
+  }
+
+  // ---------------------------------------------------------------- Code Quiz
+  function screenCodeQuiz() {
+    const roundLine = h('div', { class: 'sub' });
+    const catLine = h('div', { class: 'catline' });
+    const qEl = h('div', { class: 'cqq' });
+    const codeEl = h('pre', { class: 'cqcode', hidden: true });
+    const count = h('div', { class: 'quizcount', hidden: true });
+    const optsEl = h('div', { class: 'cqopts', role: 'group', 'aria-label': 'Answers' });
+    const bar = timerBar();
+    const reveal = h('div', { class: 'quizreveal', hidden: true });
+    const info = h('div', { class: 'sub center' });
+    const st0 = strip((seat, st) => [h('span', {}, 'Points '), h('b', {}, String(st.mini.scores[seat]))]);
+    let lastBeep = null, btns = [];
+    const paintStart = () => {
+      const m = S.st?.mini;
+      if (!m || S.st.phase !== 'playing') return;
+      const left = m.startAt - srvNow();
+      const wait = m.stage === 'ask' && left > 0;
+      count.hidden = !(wait && m.round === 1);
+      if (!count.hidden) { const n = Math.ceil(left / 1000); count.textContent = String(n); if (lastBeep !== n) { lastBeep = n; sfx.tick(); } }
+      btns.forEach((b) => { if (wait) b.disabled = true; });
+    };
+    every(roundLine, 100, paintStart);
+    const el = h('div', { class: 'stack game codequiz' }, st0.el, h('div', { class: 'card quizcard' }, roundLine, catLine, qEl, codeEl, bar.el, reveal, count), optsEl, info);
+    show('game', el, (st) => {
+      const m = st.mini;
+      const asking = m.stage === 'ask' && st.phase === 'playing';
+      const locked = !!m.locked[st.seat];
+      st0.update(st, null);
+      roundLine.textContent = `Question ${m.round} of ${m.rounds}`;
+      catLine.textContent = m.cat;
+      qEl.textContent = m.q;
+      codeEl.hidden = !m.code;
+      codeEl.textContent = m.code;
+      btns = m.opts.map((o, i) => h('button', { class: `cqopt${m.correct === i ? ' right' : ''}`, type: 'button', disabled: !asking || locked || srvNow() < m.startAt, onclick: () => { sfx.drop(); mg('pick', { i }); } }, h('b', {}, 'ABCD'[i]), h('span', {}, o)));
+      optsEl.replaceChildren(...btns);
+      const lockedNames = st.players.filter((_, i) => m.locked[i] && i !== st.seat).map((p) => p.nickname);
+      info.textContent = locked ? 'Wrong answer - you are locked out of this question.' : lockedNames.length ? `${lockedNames.join(', ')} got it wrong.` : '';
+      reveal.hidden = m.stage !== 'reveal' || !m.last;
+      if (!reveal.hidden) {
+        const w = m.last.winner;
+        reveal.replaceChildren(h('div', { class: w === st.seat ? 'ok' : 'sub' }, w === null ? 'Nobody got it.' : w === st.seat ? 'You got it first!' : `${nick(st, w)} got it first.`), h('div', { class: 'revword small' }, m.last.answer), h('div', { class: 'sub' }, m.why));
+      }
+      bar.set(asking && srvNow() >= m.startAt ? () => (m.endAt - srvNow()) / m.roundMs : null);
+      paintStart();
+    });
+  }
+
+  // ---------------------------------------------------------------- Crack the Code (Bulls and Cows)
+  function screenBulls() {
+    const turnbar = h('div', { class: 'turnbar' });
+    const list = h('div', { class: 'bullslist', 'aria-label': 'Guesses so far' });
+    const input = h('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', enterkeyhint: 'send', placeholder: '4 different digits', 'aria-label': 'Your guess', maxlength: 4 });
+    const btn = h('button', { class: 'btn primary', type: 'submit' }, icon('send'), 'Guess');
+    const form = h('form', { class: 'guessform' }, input, btn);
+    form.onsubmit = (e) => { e.preventDefault(); const t = input.value.trim(); if (!/^\d{4}$/.test(t) || new Set(t).size !== 4) { toast('Type 4 different digits.', 'warn'); return; } if (send({ t: 'mg', a: 'guess', text: t })) input.value = ''; };
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, ''); });
+    const help = h('div', { class: 'sub center' }, '🐂 bull = right digit, right place   🐄 cow = right digit, wrong place');
+    const st0 = strip((seat, st) => [h('span', {}, `${st.mini.used[seat]}/${st.mini.maxGuesses} guesses`)]);
+    let lastCount = -1;
+    const el = h('div', { class: 'stack game bulls' }, st0.el, turnbar, form, help, list);
+    show('game', el, (st) => {
+      const m = st.mini;
+      const myTurn = st.phase === 'playing' && st.turn === st.seat;
+      st0.update(st, st.phase === 'playing' ? st.turn : null);
+      turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
+      turnbar.textContent = myTurn ? 'Your turn - guess the code!' : `Waiting for ${turnName(st)}…`;
+      input.disabled = !myTurn; btn.disabled = !myTurn;
+      list.replaceChildren(...[...m.history].reverse().map((g) => h('div', { class: `bullsrow s${g.seat}${g.seat === st.seat ? ' me' : ''}` },
+        h('span', { class: 'bn' }, g.seat === st.seat ? 'You' : nick(st, g.seat)),
+        h('span', { class: 'bcode' }, ...[...g.guess].map((d) => h('i', {}, d))),
+        h('span', { class: 'bsc' }, `🐂 ${g.bulls}  🐄 ${g.cows}`))));
+      if (m.history.length !== lastCount) { lastCount = m.history.length; if (myTurn) setTimeout(() => input.focus({ preventScroll: true }), 60); }
+    });
+  }
+
   // ---------------------------------------------------------------- result screen (all mini games)
   function screenMiniResult() {
     const el = h('div', { class: 'stack' });
@@ -819,6 +1029,10 @@ export function createGames(ctx) {
         scramble: [['Points', (i) => m.scores?.[i]], ['Wrong answers', (i) => r.players[i].wrong]],
         memory: [['Pairs found', (i) => m.scores?.[i]], ['Tries', (i) => r.players[i].attempts]],
         charades: [['Points', (i) => m.scores?.[i]], ['Guesses made', (i) => r.players[i].attempts]],
+        typing: [['Points', (i) => m.scores?.[i]], ['Rounds finished', (i) => r.players[i].correct]],
+        wordle: [['Points', (i) => m.scores?.[i]], ['Guesses', (i) => r.players[i].attempts]],
+        codequiz: [['Points', (i) => m.scores?.[i]], ['Wrong answers', (i) => r.players[i].wrong]],
+        bulls: [['Guesses', (i) => r.players[i].attempts]],
       }[st.game] || [];
       const me_ = st.players[me];
       const others = st.players.filter((_, i) => i !== me);
@@ -875,6 +1089,9 @@ export function createGames(ctx) {
       case 'skipped': toast('New word picked.', 'good'); break;
       case 'place': if (st && ev.seat !== st.seat) sfx.drop(); break;
       case 'flip': if (st && ev.seat !== st.seat) sfx.drop(); break;
+      case 'typed': if (st) { if (ev.seat === st.seat) { sfx.correct(); toast('Finished!', 'good', 1500); } else toast(`${nick(st, ev.seat)} finished typing!`, 'warn', 1800); } break;
+      case 'typing_result': sfx.hint(); break;
+      case 'bulls_guess': if (st && ev.seat !== st.seat) sfx.drop(); break;
       case 'match': if (st) { if (ev.seat === st.seat) { sfx.correct(); toast('A match! Go again.', 'good', 1800); } else toast(`${nick(st, ev.seat)} found a pair.`, 'warn', 1800); } break;
       case 'nomatch': if (st && ev.seat === st.seat) sfx.wrong(); break;
       case 'open':
@@ -897,5 +1114,5 @@ export function createGames(ctx) {
     }
   }
 
-  return { screens: { tug: screenTug, chain: screenChain, draw: screenDraw, connect4: screenConnect4, mines: screenMines, tictactoe: screenTicTacToe, quiz: screenQuiz, memory: screenMemory, scramble: screenScramble, charades: screenCharades }, result: screenMiniResult, onEvent };
+  return { screens: { tug: screenTug, chain: screenChain, draw: screenDraw, connect4: screenConnect4, mines: screenMines, tictactoe: screenTicTacToe, quiz: screenQuiz, memory: screenMemory, scramble: screenScramble, charades: screenCharades, typing: screenTyping, wordle: screenWordle, codequiz: screenCodeQuiz, bulls: screenBulls }, result: screenMiniResult, onEvent };
 }

@@ -4,9 +4,10 @@
 // Every game works with 2, 3 or 4 players: with 2 players each game plays exactly like the original duel version.
 import type { RoomState } from './engine';
 import { isEnglishWord } from './dictionary';
+import { WORDLE_SECRETS } from './wordle-words';
 
-export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz' | 'memory' | 'scramble' | 'charades';
-export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades'];
+export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz' | 'memory' | 'scramble' | 'charades' | 'typing' | 'wordle' | 'codequiz' | 'bulls';
+export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls'];
 export const isGameId = (v: unknown): v is GameId => typeof v === 'string' && (GAME_IDS as readonly string[]).includes(v);
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
@@ -96,7 +97,22 @@ export interface CharadesState {
   kind: 'charades'; round: number; scores: number[]; describer: number; word: string; used: string[]; stage: 'play' | 'reveal'; endAt: number; revealUntil: number;
   emojis: string[]; guesses: { seat: number; text: string }[]; skipUsed: boolean; last: { word: string; solved: boolean; gain: number[]; by: number | null } | null; summary: string | null;
 }
-export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState | MemoryState | ScrambleState | CharadesState;
+export interface TypingState {
+  kind: 'typing'; round: number; scores: number[]; order: number[]; stage: 'type' | 'reveal'; startAt: number; endAt: number; revealUntil: number;
+  pos: number[]; doneAt: (number | null)[]; finishOrder: number[]; last: { text: string; order: number[]; wpm: (number | null)[]; gain: number[] } | null; summary: string | null;
+}
+export interface WordleState {
+  kind: 'wordle'; round: number; scores: number[]; order: number[]; secret: string; stage: 'play' | 'reveal'; endAt: number; revealUntil: number;
+  rows: { word: string; fb: number[] }[][]; last: { word: string; winner: number | null } | null; summary: string | null;
+}
+export interface CodeQuizState {
+  kind: 'codequiz'; round: number; scores: number[]; order: number[]; perm: number[]; locked: boolean[]; stage: 'ask' | 'reveal'; startAt: number; endAt: number; revealUntil: number;
+  last: { answer: string; why: string; winner: number | null } | null; summary: string | null;
+}
+export interface BullsState {
+  kind: 'bulls'; secret: string; history: { seat: number; guess: string; bulls: number; cows: number }[]; used: number[]; summary: string | null;
+}
+export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState | MemoryState | ScrambleState | CharadesState | TypingState | WordleState | CodeQuizState | BullsState;
 
 // ---------------------------------------------------------------- helpers
 function finishMini(s: RoomState, winner: number | null, summary: string, now: number): void {
@@ -209,6 +225,32 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
       scrambleBegin(s.mg, now + SCRAMBLE.START_MS, rand);
       break;
     }
+    case 'typing': {
+      s.turn = -1;
+      const order = shuffle(TYPING_TEXTS.map((_, i) => i), rand).slice(0, TYPING.ROUNDS);
+      s.mg = { kind: 'typing', round: 1, scores: zeros(n), order, stage: 'type', startAt: 0, endAt: 0, revealUntil: 0, pos: zeros(n), doneAt: new Array(n).fill(null), finishOrder: [], last: null, summary: null };
+      typingBegin(s, s.mg, now + TYPING.START_MS);
+      break;
+    }
+    case 'wordle': {
+      s.turn = -1;
+      const order = shuffle(WORDLE_SECRETS.map((_, i) => i), rand).slice(0, WORDLE.ROUNDS);
+      s.mg = { kind: 'wordle', round: 1, scores: zeros(n), order, secret: '', stage: 'play', endAt: 0, revealUntil: 0, rows: [], last: null, summary: null };
+      wordleBegin(s, s.mg, now);
+      break;
+    }
+    case 'codequiz': {
+      s.turn = -1;
+      const order = shuffle(CODE_QUESTIONS.map((_, i) => i), rand).slice(0, CODEQUIZ.ROUNDS);
+      s.mg = { kind: 'codequiz', round: 1, scores: zeros(n), order, perm: [0, 1, 2, 3], locked: [], stage: 'ask', startAt: 0, endAt: 0, revealUntil: 0, last: null, summary: null };
+      codeBegin(s, s.mg, now + CODEQUIZ.START_MS, rand);
+      break;
+    }
+    case 'bulls': {
+      const secret = shuffle(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], rand).slice(0, BULLS.LEN).join('');
+      s.mg = { kind: 'bulls', secret, history: [], used: zeros(n), summary: null };
+      break;
+    }
     case 'charades': {
       const word = pickPhrase([], rand);
       s.mg = { kind: 'charades', round: 1, scores: zeros(n), describer: first, word, used: [word], stage: 'play', endAt: now + CHARADES.ROUND_MS, revealUntil: 0, emojis: [], guesses: [], skipUsed: false, last: null, summary: null };
@@ -232,6 +274,9 @@ export function miniDeadline(s: RoomState): number | null {
     case 'memory': return m.stage === 'hide' ? m.hideAt : null;
     case 'scramble': return m.stage === 'reveal' ? m.revealUntil : m.hintOut ? m.endAt : m.hintAt;
     case 'charades': return m.stage === 'play' ? m.endAt : m.revealUntil;
+    case 'typing': return m.stage === 'type' ? m.endAt : m.revealUntil;
+    case 'wordle': return m.stage === 'play' ? m.endAt : m.revealUntil;
+    case 'codequiz': return m.stage === 'ask' ? m.endAt : m.revealUntil;
     default: return null;
   }
 }
@@ -242,7 +287,7 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
   if (!m || s.game === 'wordduel') return fail('wrong_game', 'This room is not running a mini game.');
   if (typeof msg.a !== 'string') return fail('bad_message', 'Missing action.');
   // late taps / strokes that cross the final result on the wire are harmless: ignore them quietly
-  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open', 'flip', 'add'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
+  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open', 'flip', 'add', 'type', 'pick'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The game has not started.');
   upgradeLegacy(s);
   let r: MiniOutcome | Fail;
@@ -257,6 +302,10 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
     case 'memory': r = memoryAction(s, m, seat, msg, now); break;
     case 'scramble': r = scrambleAction(s, m, seat, msg, now, rand); break;
     case 'charades': r = charadesAction(s, m, seat, msg, now, rand); break;
+    case 'typing': r = typingAction(s, m, seat, msg, now); break;
+    case 'wordle': r = wordleAction(s, m, seat, msg, now); break;
+    case 'codequiz': r = codeAction(s, m, seat, msg, now, rand); break;
+    case 'bulls': r = bullsAction(s, m, seat, msg, now); break;
   }
   if ('ok' in r) return r;
   if (r.changed || r.light) s.lastActivity = now;
@@ -276,6 +325,9 @@ export function miniTick(s: RoomState, now: number, rand: () => number = Math.ra
     case 'memory': return memoryTick(s, m, now);
     case 'scramble': return scrambleTick(s, m, now, rand);
     case 'charades': return charadesTick(s, m, now, rand);
+    case 'typing': return typingTick(s, m, now);
+    case 'wordle': return wordleTick(s, m, now);
+    case 'codequiz': return codeTick(s, m, now, rand);
     default: return NOTHING;
   }
 }
@@ -1200,6 +1252,297 @@ function charadesTick(s: RoomState, m: CharadesState, now: number, rand: () => n
   return { changed: true, finished: false, events: [{ kind: 'round_start', drawer: m.describer }] };
 }
 
+// ---------------------------------------------------------------- Typing Race
+// Everybody types the same text. Progress bars update live. Finishing first is worth the most points; 3 rounds, most points wins.
+// The server only trusts what it can check: it compares the typed text with the real text and caps the speed (no pasting).
+export const TYPING_TEXTS: string[] = [
+  'The quick brown fox jumps over the lazy dog.',
+  'git commit -m "fix bug" && git push origin main',
+  'for i in range(10): print(i * i)',
+  'const sum = (a, b) => a + b; console.log(sum(2, 3));',
+  'There are only two hard things in computer science: cache invalidation and naming things.',
+  'SELECT name, marks FROM students WHERE marks > 80 ORDER BY marks DESC;',
+  'while (true) { if (coffee === 0) break; study(); }',
+  'It works on my machine, said every student before the demo failed.',
+  'Debugging is like being the detective in a crime movie where you are also the murderer.',
+  'int main() { printf("Hello, World!"); return 0; }',
+  'First solve the problem. Then, write the code.',
+  'The best way to learn programming is to write programs and break them.',
+  'def greet(name): return f"Hello, {name}!"',
+  'Never trust a deadline that starts after the exam is over.',
+  'chmod 755 script.sh && ./script.sh',
+  'Keep calm, clear the cache and restart the server.',
+  'npm install && npm run build && npm start',
+  'A good programmer looks both ways before crossing a one-way street.',
+  'Late night assignments, cold chai and one last bug to fix.',
+  '<div class="card"><h1>Hello</h1></div>',
+  'if (x > 0) { x--; } else { x = 10; }',
+  'import numpy as np; a = np.array([1, 2, 3])',
+  'Talk is cheap. Show me the code.',
+  'Every expert was once a beginner who did not quit.',
+  'Semicolons are the punctuation that separates working code from errors.',
+  'ping google.com -n 4 && ipconfig /all',
+];
+export const TYPING = { ROUNDS: 3, START_MS: 3000, ROUND_MS: 60_000, GRACE_MS: 10_000, REVEAL_MS: 5000, MAX_CPS: 22, POINTS: [5, 3, 2, 1], MAX_EXTRA: 8 };
+const typingText = (m: TypingState): string => TYPING_TEXTS[m.order[m.round - 1]];
+const commonPrefix = (a: string, b: string): number => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; };
+
+function typingBegin(s: RoomState, m: TypingState, startAt: number): void {
+  const n = s.players.length;
+  m.stage = 'type';
+  m.startAt = startAt;
+  m.endAt = startAt + TYPING.ROUND_MS;
+  m.revealUntil = 0;
+  m.pos = zeros(n);
+  m.doneAt = new Array(n).fill(null);
+  m.finishOrder = [];
+}
+
+function typingEnd(s: RoomState, m: TypingState, now: number): MiniOutcome {
+  const text = typingText(m);
+  const gain = zeros(s.players.length);
+  m.finishOrder.forEach((seat, rank) => { gain[seat] = TYPING.POINTS[rank] ?? 0; m.scores[seat] += gain[seat]; });
+  const wpm = s.players.map((_, i) => (m.doneAt[i] === null ? null : Math.round((text.length / 5) / (Math.max(1, (m.doneAt[i] as number) - m.startAt) / 60000))));
+  m.stage = 'reveal';
+  m.revealUntil = now + TYPING.REVEAL_MS;
+  m.last = { text, order: [...m.finishOrder], wpm, gain };
+  return { changed: true, finished: false, events: [{ kind: 'typing_result', order: [...m.finishOrder] }] };
+}
+
+function typingAction(s: RoomState, m: TypingState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'type') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'type' || now < m.startAt || m.doneAt[seat] !== null) return NOTHING;
+  if (now >= m.endAt) return typingTick(s, m, now);
+  const target = typingText(m);
+  if (typeof msg.text !== 'string' || msg.text.length > target.length + TYPING.MAX_EXTRA) return fail('invalid_text', 'Bad text.');
+  const allowed = Math.floor(((now - m.startAt) / 1000) * TYPING.MAX_CPS) + TYPING.MAX_EXTRA; // nobody types (or pastes) faster than this
+  const ok = commonPrefix(msg.text, target);
+  m.pos[seat] = Math.min(ok, allowed);
+  if (msg.text === target && target.length <= allowed) {
+    m.doneAt[seat] = now;
+    m.finishOrder.push(seat);
+    s.players[seat].correct++;
+    if (m.finishOrder.length === s.players.length) return typingEnd(s, m, now);
+    if (m.finishOrder.length === 1) m.endAt = Math.min(m.endAt, now + TYPING.GRACE_MS); // the others have a few seconds left
+    return { changed: true, finished: false, events: [{ kind: 'typed', seat }] };
+  }
+  return { changed: false, light: true, finished: false, events: [] };
+}
+
+function typingTick(s: RoomState, m: TypingState, now: number): MiniOutcome {
+  if (m.stage === 'type') return now >= m.endAt ? typingEnd(s, m, now) : NOTHING;
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= TYPING.ROUNDS) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    for (let i = 0; i < s.players.length; i++) s.players[i].attempts = m.scores[i];
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  typingBegin(s, m, now);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
+// ---------------------------------------------------------------- Word Guess (Wordle style race)
+// A secret 5-letter word. Everybody guesses at the same time (6 guesses each, real words only). Green = right letter in the right spot,
+// yellow = in the word but elsewhere, grey = not in the word. You only see your own letters; the others only see your colours.
+// The first player to find the word wins the round (faster = more points). 5 rounds, most points wins.
+export const WORDLE = { ROUNDS: 5, LEN: 5, MAX_GUESSES: 6, ROUND_MS: 150_000, REVEAL_MS: 4500 };
+
+/** 2 = right letter, right place; 1 = letter is in the word elsewhere; 0 = not in the word (repeated letters are counted correctly). */
+export function wordleFeedback(secret: string, guess: string): number[] {
+  const fb = new Array(guess.length).fill(0);
+  const left: Record<string, number> = {};
+  for (let i = 0; i < secret.length; i++) { if (guess[i] === secret[i]) fb[i] = 2; else left[secret[i]] = (left[secret[i]] ?? 0) + 1; }
+  for (let i = 0; i < guess.length; i++) { if (fb[i] === 0 && (left[guess[i]] ?? 0) > 0) { fb[i] = 1; left[guess[i]]--; } }
+  return fb;
+}
+function wordleBegin(s: RoomState, m: WordleState, now: number): void {
+  m.stage = 'play';
+  m.endAt = now + WORDLE.ROUND_MS;
+  m.revealUntil = 0;
+  m.rows = s.players.map(() => []);
+  m.secret = WORDLE_SECRETS[m.order[m.round - 1]];
+}
+function wordleReveal(m: WordleState, winner: number | null, now: number, gain = 0): MiniOutcome {
+  if (winner !== null) m.scores[winner] += gain;
+  m.stage = 'reveal';
+  m.revealUntil = now + WORDLE.REVEAL_MS;
+  m.last = { word: m.secret, winner };
+  return { changed: true, finished: false, events: [{ kind: 'qresult', winner, name: m.secret }] };
+}
+function wordleAction(s: RoomState, m: WordleState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'guess') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'play') return NOTHING;
+  if (now >= m.endAt) return wordleTick(s, m, now);
+  if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type a 5 letter word.');
+  const word = msg.text.trim().toLowerCase();
+  if (!/^[a-z]{5}$/.test(word)) return fail('invalid_guess', 'A guess is a word with exactly 5 letters.');
+  if (m.rows[seat].length >= WORDLE.MAX_GUESSES) return fail('no_guesses_left', 'You used all 6 guesses this round. Wait for the others.');
+  if (!isEnglishWord(word)) return fail('not_a_word', `"${word}" is not in the dictionary.`);
+  if (m.rows[seat].some((r) => r.word === word)) return fail('duplicate_guess', 'You already tried that word.');
+  const fb = wordleFeedback(m.secret, word);
+  m.rows[seat].push({ word, fb });
+  s.players[seat].attempts++;
+  if (word === m.secret) {
+    s.players[seat].correct++;
+    return wordleReveal(m, seat, now, 5 + (WORDLE.MAX_GUESSES - m.rows[seat].length));
+  }
+  s.players[seat].wrong++;
+  if (m.rows.every((r) => r.length >= WORDLE.MAX_GUESSES)) return wordleReveal(m, null, now); // everybody is out of guesses
+  return { changed: true, finished: false, events: [{ kind: 'wordle_row', seat }] };
+}
+function wordleTick(s: RoomState, m: WordleState, now: number): MiniOutcome {
+  if (m.stage === 'play') return now >= m.endAt ? wordleReveal(m, null, now) : NOTHING;
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= WORDLE.ROUNDS) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  wordleBegin(s, m, now);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
+// ---------------------------------------------------------------- Code Quiz (guess the output + CS trivia)
+// Multiple choice. The first correct answer scores (faster = more points). A wrong answer locks you out of that question.
+export interface CodeQ { cat: string; q: string; code: string; opts: string[]; a: number; why: string }
+const CQ = (cat: string, q: string, code: string, opts: string[], a: number, why: string): CodeQ => ({ cat, q, code, opts, a, why });
+export const CODE_QUESTIONS: CodeQ[] = [
+  CQ('Python', 'What does this print?', 'print(2 ** 3 ** 2)', ['64', '512', '36', '128'], 1, '** is right-associative: 3 ** 2 = 9, then 2 ** 9 = 512.'),
+  CQ('Python', 'What does this print?', 'print(7 // 2, 7 % 2)', ['3.5 1', '3 1', '4 1', '3 0'], 1, '// is integer division (3) and % is the remainder (1).'),
+  CQ('Python', 'What does this print?', 'x = [1, 2, 3]\ny = x\ny.append(4)\nprint(x)', ['[1, 2, 3]', '[1, 2, 3, 4]', '[4]', 'Error'], 1, 'y and x are the same list object, so the append shows in both.'),
+  CQ('Python', 'What does this print?', 'print("ab" * 3)', ['ab3', 'ababab', 'aaabbb', 'Error'], 1, 'Multiplying a string repeats it.'),
+  CQ('Python', 'What does this print?', 'print(bool([]))', ['True', 'False', '[]', 'None'], 1, 'An empty list is falsy.'),
+  CQ('Python', 'What does this print?', 'a, b = 3, 5\na, b = b, a\nprint(a, b)', ['3 5', '5 3', '5 5', '3 3'], 1, 'Tuple assignment swaps the values.'),
+  CQ('Python', 'What does this print?', 'print("Hello"[-1])', ['H', 'o', 'l', 'Error'], 1, 'Index -1 is the last character.'),
+  CQ('Python', 'What does this print?', 'for i in range(3):\n    print(i, end=" ")', ['1 2 3', '0 1 2', '0 1 2 3', '0 1'], 1, 'range(3) gives 0, 1, 2.'),
+  CQ('Python', 'What does this print?', 'print(round(2.5))', ['2', '3', '2.5', '2.0'], 0, 'Python rounds .5 to the nearest EVEN number (banker\'s rounding).'),
+  CQ('Python', 'What does this print?', 'print(len({1, 2, 2, 3}))', ['4', '3', '2', 'Error'], 1, 'A set keeps only unique values: {1, 2, 3}.'),
+  CQ('Python', 'What does this print?', 'print(type(3 / 2))', ["<class 'int'>", "<class 'float'>", "<class 'str'>", "<class 'double'>"], 1, 'In Python 3 the / operator always returns a float.'),
+  CQ('JavaScript', 'What does this print?', 'console.log(0.1 + 0.2 === 0.3)', ['true', 'false', 'undefined', 'Error'], 1, 'Floating point numbers cannot store 0.1 and 0.2 exactly.'),
+  CQ('JavaScript', 'What does this print?', 'console.log(typeof null)', ['"null"', '"object"', '"undefined"', '"number"'], 1, 'A famous old bug in JavaScript: typeof null is "object".'),
+  CQ('JavaScript', 'What does this print?', 'console.log("5" + 3)', ['8', '53', '2', 'NaN'], 1, '+ with a string joins them: "5" + 3 = "53".'),
+  CQ('JavaScript', 'What does this print?', 'console.log("5" - 3)', ['53', '2', 'NaN', '8'], 1, '- always converts to numbers: 5 - 3 = 2.'),
+  CQ('JavaScript', 'What does this print?', 'console.log(Boolean("false"))', ['false', 'true', 'undefined', 'Error'], 1, 'Any non-empty string is truthy, even "false".'),
+  CQ('JavaScript', 'What does this print?', 'console.log(1 < 2 < 3, 3 > 2 > 1)', ['true true', 'true false', 'false true', 'false false'], 1, '3 > 2 is true, and true > 1 is false (true becomes 1).'),
+  CQ('C', 'What does this print?', 'printf("%d", 7 / 2);', ['3.5', '3', '4', '3.0'], 1, 'Both numbers are integers, so the division is an integer division.'),
+  CQ('C', 'What does this print?', 'printf("%d", 7 % 3);', ['2', '1', '0', '3'], 1, '7 divided by 3 leaves a remainder of 1.'),
+  CQ('Bits', 'What is 5 ^ 3 (XOR)?', '', ['6', '7', '1', '8'], 0, '101 XOR 011 = 110, which is 6.'),
+  CQ('Bits', 'What is 5 & 3 (AND)?', '', ['1', '7', '8', '15'], 0, '101 AND 011 = 001, which is 1.'),
+  CQ('Bits', 'What is 1 << 4?', '', ['4', '8', '16', '32'], 2, 'Shifting left by 4 multiplies by 2^4 = 16.'),
+  CQ('Bits', 'What is the binary number 1010 in decimal?', '', ['8', '10', '12', '5'], 1, '8 + 2 = 10.'),
+  CQ('Bits', 'What is hexadecimal FF in decimal?', '', ['15', '128', '255', '256'], 2, 'F is 15: 15 * 16 + 15 = 255.'),
+  CQ('Algorithms', 'What is the time complexity of binary search?', '', ['O(n)', 'O(log n)', 'O(n^2)', 'O(1)'], 1, 'Each step halves the remaining range.'),
+  CQ('Algorithms', 'Worst case time of bubble sort?', '', ['O(n log n)', 'O(n)', 'O(n^2)', 'O(log n)'], 2, 'Two nested loops over the data: O(n^2).'),
+  CQ('Algorithms', 'Which sorting algorithm guarantees O(n log n) even in the worst case?', '', ['Bubble sort', 'Merge sort', 'Insertion sort', 'Selection sort'], 1, 'Merge sort always splits in half and merges in linear time.'),
+  CQ('Data structures', 'Which data structure works as Last In, First Out (LIFO)?', '', ['Queue', 'Stack', 'Array', 'Tree'], 1, 'Like a pile of plates: the last plate put on top is taken first.'),
+  CQ('Data structures', 'Which data structure works as First In, First Out (FIFO)?', '', ['Stack', 'Queue', 'Heap', 'Graph'], 1, 'Like a line at the canteen.'),
+  CQ('Networking', 'Which port does HTTPS use by default?', '', ['21', '80', '443', '8080'], 2, 'HTTP uses 80, HTTPS uses 443.'),
+  CQ('Networking', 'What does DNS do?', '', ['Encrypts traffic', 'Turns domain names into IP addresses', 'Stores your passwords', 'Speeds up Wi-Fi'], 1, 'Domain Name System: the phone book of the internet.'),
+  CQ('Networking', 'What does HTTP status 404 mean?', '', ['Server error', 'Not Found', 'Forbidden', 'OK'], 1, 'The server could not find what you asked for.'),
+  CQ('Networking', 'In the OSI model, HTTP works on which layer?', '', ['Physical', 'Network', 'Transport', 'Application'], 3, 'HTTP is an application layer protocol.'),
+  CQ('Git', 'Which command creates a new branch AND switches to it?', '', ['git branch new', 'git checkout -b new', 'git merge new', 'git clone new'], 1, 'checkout -b = create + switch (git switch -c does the same).'),
+  CQ('Git', 'What does git pull do?', '', ['Only uploads your commits', 'Fetches and merges remote changes', 'Deletes the branch', 'Creates a repository'], 1, 'pull = fetch + merge.'),
+  CQ('Databases', 'Which SQL keyword removes duplicate rows from the result?', '', ['UNIQUE', 'DISTINCT', 'DELETE', 'GROUP'], 1, 'SELECT DISTINCT returns each different row once.'),
+  CQ('Hardware', 'What does RAM stand for?', '', ['Read Access Memory', 'Random Access Memory', 'Run All Memory', 'Rapid Active Module'], 1, 'Random Access Memory.'),
+  CQ('Hardware', 'What does SSD stand for?', '', ['Solid State Drive', 'Super Speed Disk', 'System Storage Device', 'Simple Serial Drive'], 0, 'Solid State Drive: no moving parts.'),
+  CQ('Programming', 'Which of these loops does NOT exist in Python?', '', ['for', 'while', 'do-while', 'for ... in'], 2, 'Python has no do-while loop.'),
+  CQ('Programming', 'In most programming languages the first array index is?', '', ['1', '0', '-1', '2'], 1, 'Arrays start at index 0.'),
+  CQ('Programming', 'What is it called when a class gets features from another class?', '', ['Encapsulation', 'Inheritance', 'Compilation', 'Recursion'], 1, 'Inheritance: the child class reuses the parent class.'),
+  CQ('Linux', 'Which Linux command lists the files in a folder?', '', ['cd', 'ls', 'rm', 'cat'], 1, 'ls = list.'),
+  CQ('Web', 'Which HTML tag is used for the biggest heading?', '', ['<head>', '<h1>', '<title>', '<big>'], 1, '<h1> is the top level heading.'),
+  CQ('Web', 'What does CSS stand for?', '', ['Computer Style Sheets', 'Cascading Style Sheets', 'Creative Style System', 'Coded Site Styles'], 1, 'Cascading Style Sheets.'),
+  CQ('Programming', 'What is the result of 10 % 4 in most languages?', '', ['2', '2.5', '1', '0'], 0, '10 = 2 * 4 + 2, so the remainder is 2.'),
+  CQ('Programming', 'What does the acronym API stand for?', '', ['Applied Program Internet', 'Application Programming Interface', 'Automatic Page Index', 'Advanced Python Interpreter'], 1, 'Application Programming Interface.'),
+];
+export const CODEQUIZ = { ROUNDS: 10, START_MS: 3000, ROUND_MS: 30_000, REVEAL_MS: 5000 };
+const codeQ = (m: CodeQuizState): CodeQ => CODE_QUESTIONS[m.order[m.round - 1]];
+function codeBegin(s: RoomState, m: CodeQuizState, startAt: number, rand: () => number): void {
+  m.stage = 'ask';
+  m.startAt = startAt;
+  m.endAt = startAt + CODEQUIZ.ROUND_MS;
+  m.revealUntil = 0;
+  m.locked = new Array(s.players.length).fill(false);
+  m.perm = shuffle([0, 1, 2, 3], rand); // the answers are shown in a different order each time
+}
+function codeReveal(m: CodeQuizState, winner: number | null, now: number): MiniOutcome {
+  m.stage = 'reveal';
+  m.revealUntil = now + CODEQUIZ.REVEAL_MS;
+  const q = codeQ(m);
+  m.last = { answer: q.opts[q.a], why: q.why, winner };
+  return { changed: true, finished: false, events: [{ kind: 'qresult', winner, name: q.opts[q.a] }] };
+}
+function codeAction(s: RoomState, m: CodeQuizState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (msg.a !== 'pick') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'ask' || now < m.startAt) return NOTHING;
+  if (now >= m.endAt) return codeTick(s, m, now, rand);
+  if (m.locked[seat]) return fail('locked', 'You already answered this one. Wait for the next question.');
+  const i = msg.i;
+  if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i > 3) return fail('invalid_pick', 'Pick one of the 4 answers.');
+  const q = codeQ(m);
+  s.players[seat].attempts++;
+  if (m.perm[i] === q.a) {
+    m.scores[seat] += 5 + Math.floor(Math.max(0, m.endAt - now) / 6000); // faster = a bit more
+    s.players[seat].correct++;
+    return codeReveal(m, seat, now);
+  }
+  s.players[seat].wrong++;
+  m.locked[seat] = true;
+  if (m.locked.every(Boolean)) return codeReveal(m, null, now);
+  return { changed: true, finished: false, events: [{ kind: 'wrong_answer', seat, text: '' }] };
+}
+function codeTick(s: RoomState, m: CodeQuizState, now: number, rand: () => number): MiniOutcome {
+  if (m.stage === 'ask') return now >= m.endAt ? codeReveal(m, null, now) : NOTHING;
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= CODEQUIZ.ROUNDS) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  codeBegin(s, m, now, rand);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
+// ---------------------------------------------------------------- Crack the Code (Bulls and Cows)
+// The server hides a code of 4 different digits. You take turns guessing; everybody sees every guess with its score:
+// a bull = right digit in the right place, a cow = right digit in the wrong place. Crack the code first to win.
+export const BULLS = { LEN: 4, MAX_GUESSES: 8 };
+export function bullsScore(secret: string, guess: string): { bulls: number; cows: number } {
+  let bulls = 0, cows = 0;
+  for (let i = 0; i < guess.length; i++) { if (guess[i] === secret[i]) bulls++; else if (secret.includes(guess[i])) cows++; }
+  return { bulls, cows };
+}
+function bullsAction(s: RoomState, m: BullsState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'guess') return fail('unknown_action', 'Unknown action.');
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  const g = typeof msg.text === 'string' ? msg.text.trim() : '';
+  if (!/^\d{4}$/.test(g)) return fail('invalid_guess', 'A guess is 4 digits.');
+  if (new Set(g).size !== 4) return fail('invalid_guess', 'The 4 digits must all be different.');
+  m.used[seat]++;
+  s.players[seat].attempts++;
+  const r = bullsScore(m.secret, g);
+  m.history.push({ seat, guess: g, bulls: r.bulls, cows: r.cows });
+  if (r.bulls === 4) {
+    s.players[seat].correct++;
+    finishMini(s, seat, `${s.players[seat].nickname} cracked the code ${m.secret}!`, now);
+    return { changed: true, finished: true, events: [{ kind: 'bulls_guess', seat, bulls: r.bulls, cows: r.cows }] };
+  }
+  s.players[seat].wrong++;
+  const n = s.players.length;
+  for (let i = 1; i <= n; i++) { // next player who still has guesses left
+    const j = (seat + i) % n;
+    if (m.used[j] < BULLS.MAX_GUESSES) { s.turn = j; s.turnNumber++; return { changed: true, finished: false, events: [{ kind: 'bulls_guess', seat, bulls: r.bulls, cows: r.cows }] }; }
+  }
+  finishMini(s, null, `Nobody cracked the code. It was ${m.secret}!`, now);
+  return { changed: true, finished: true, events: [{ kind: 'bulls_guess', seat, bulls: r.bulls, cows: r.cows }] };
+}
+
 // ---------------------------------------------------------------- personalised view (never leaks the secret word)
 export function miniView(s: RoomState, seat: number, now: number) {
   const m = s.mg;
@@ -1240,6 +1583,22 @@ export function miniView(s: RoomState, seat: number, now: number) {
         shape: q.name.replace(/[A-Za-z]/g, '_'), answer: reveal ? q.name : null, wrong: m.wrong, last: m.last, serverNow: now,
       };
     }
+    case 'typing':
+      return { ...base, round: m.round, rounds: TYPING.ROUNDS, scores: m.scores, stage: m.stage, startAt: m.startAt, endAt: m.endAt, revealUntil: m.revealUntil, text: typingText(m), pos: m.pos, done: m.doneAt.map((x) => x !== null), order: m.finishOrder, last: m.last, serverNow: now };
+    case 'wordle': {
+      const reveal = m.stage === 'reveal' || s.phase === 'finished';
+      return { ...base, round: m.round, rounds: WORDLE.ROUNDS, scores: m.scores, stage: m.stage, endAt: m.endAt, revealUntil: m.revealUntil, maxGuesses: WORDLE.MAX_GUESSES, roundMs: WORDLE.ROUND_MS,
+        mine: m.rows[seat] ?? [], others: m.rows.map((r, i) => (i === seat ? null : r.map((x) => x.fb))), // the others' letters stay secret, only their colours are shown
+        answer: reveal ? m.secret : null, last: m.last, serverNow: now };
+    }
+    case 'codequiz': {
+      const q = codeQ(m);
+      const reveal = m.stage === 'reveal' || s.phase === 'finished';
+      return { ...base, round: m.round, rounds: CODEQUIZ.ROUNDS, scores: m.scores, stage: m.stage, startAt: m.startAt, endAt: m.endAt, revealUntil: m.revealUntil, roundMs: CODEQUIZ.ROUND_MS,
+        cat: q.cat, q: q.q, code: q.code, opts: m.perm.map((i) => q.opts[i]), locked: m.locked, correct: reveal ? m.perm.indexOf(q.a) : null, why: reveal ? q.why : null, last: m.last, serverNow: now };
+    }
+    case 'bulls':
+      return { ...base, history: m.history, used: m.used, maxGuesses: BULLS.MAX_GUESSES, secret: s.phase === 'finished' ? m.secret : null, len: BULLS.LEN };
     case 'memory': {
       const cells = m.deck.map((e, i) => (m.matched[i] >= 0 ? { e: MEMORY_EMOJI[e], by: m.matched[i] } : m.up.includes(i) ? { e: MEMORY_EMOJI[e], up: 1 } : null)); // face-down cards stay secret
       return { ...base, cols: m.cols, rows: m.rows, cells, scores: m.scores, stage: m.stage, last: m.last, pairs: m.deck.length / 2, found: m.matched.filter((x) => x >= 0).length / 2 };

@@ -813,3 +813,51 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .emobtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); transform: scale(1.1); }
 .emobtn:disabled { opacity: 0.35; cursor: default; }
 
+/* ================= CS games: Typing Race, Word Guess, Code Quiz, Crack the Code ================= */
+.g-typing .gcic { background: linear-gradient(135deg, #16a34a, #4ade80); box-shadow: 0 3px 0 #14532d, 0 0 18px rgba(74, 222, 128, 0.4); }
+.g-wordle .gcic { background: linear-gradient(135deg, #65a30d, #facc15); box-shadow: 0 3px 0 #3f6212, 0 0 18px rgba(250, 204, 21, 0.4); }
+.g-codequiz .gcic { background: linear-gradient(135deg, #0369a1, #38bdf8); box-shadow: 0 3px 0 #0c4a6e, 0 0 18px rgba(56, 189, 248, 0.4); }
+.g-bulls .gcic { background: linear-gradient(135deg, #9333ea, #f472b6); box-shadow: 0 3px 0 #581c87, 0 0 18px rgba(244, 114, 182, 0.4); }
+/* Typing Race */
+.typetext { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(16px, 4.4vw, 22px); line-height: 1.7; text-align: left; padding: 10px 12px; border-radius: 12px; background: #0b0b0f; border: 1px solid var(--line); word-break: break-word; }
+.tch { color: #8f8aa3; border-radius: 3px; }
+.tch.ok { color: #34d399; }
+.tch.bad { color: #fff; background: #e11d48; }
+.tch.cur { box-shadow: inset 2px 0 0 #fbbf24; }
+.typeinput { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; }
+/* Word Guess */
+.wgrid { display: grid; gap: 6px; justify-content: center; }
+.wrow { display: grid; grid-template-columns: repeat(5, clamp(40px, 13vw, 54px)); gap: 6px; }
+.wcell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--line); font-size: clamp(20px, 6.5vw, 28px); font-weight: 950; background: rgba(255, 255, 255, 0.03); }
+.wcell.typing { border-color: #8f8aa3; }
+.wc0 { background: #3b3846; border-color: #3b3846; color: #fff; }
+.wc1 { background: #ca8a04; border-color: #ca8a04; color: #fff; }
+.wc2 { background: #16a34a; border-color: #16a34a; color: #fff; }
+.wletters { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.wl { display: grid; place-items: center; width: 24px; height: 28px; border-radius: 6px; font-size: 13px; font-weight: 900; background: rgba(255, 255, 255, 0.08); }
+.wl1 { background: #3b3846; opacity: 0.45; } .wl2 { background: #ca8a04; } .wl3 { background: #16a34a; }
+.wothers { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.wother { display: grid; justify-items: center; gap: 4px; padding: 8px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); font-size: 12px; font-weight: 800; }
+.wmini { display: grid; gap: 2px; }
+.wmrow { display: grid; grid-template-columns: repeat(5, 12px); gap: 2px; }
+.wmrow i { width: 12px; height: 12px; border-radius: 3px; display: block; }
+/* Code Quiz */
+.cqq { font-weight: 900; font-size: 18px; text-align: left; }
+.cqcode { margin: 0; padding: 12px; border-radius: 12px; background: #0b0b0f; border: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(14px, 3.8vw, 17px); text-align: left; color: #a7f3d0; overflow-x: auto; white-space: pre; }
+.cqcode[hidden] { display: none; }
+.cqopts { display: grid; gap: 8px; }
+.cqopt { display: flex; align-items: center; gap: 10px; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--card2), var(--card)); color: var(--text); font: inherit; font-weight: 800; cursor: pointer; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cqopt b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); flex: none; font-family: inherit; }
+.cqopt:hover:not(:disabled) { border-color: #38bdf8; }
+.cqopt:disabled { opacity: 0.6; cursor: default; }
+.cqopt.right { opacity: 1; border-color: #34d399; background: rgba(52, 211, 153, 0.18); }
+.revword.small { font-size: 20px; letter-spacing: 0; }
+/* Crack the Code */
+.bullslist { display: grid; gap: 6px; }
+.bullsrow { display: grid; grid-template-columns: 60px 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); font-weight: 800; }
+.bullsrow.me { border-color: rgba(255, 138, 76, 0.6); }
+.bullsrow .bn { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.bcode { display: flex; gap: 6px; }
+.bcode i { display: grid; place-items: center; width: 30px; height: 36px; border-radius: 8px; background: #0b0b0f; border: 1px solid var(--line); font-style: normal; font-size: 20px; font-weight: 950; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.bsc { white-space: nowrap; }
+

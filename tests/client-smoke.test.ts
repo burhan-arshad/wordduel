@@ -63,7 +63,7 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   // ---- boot logged out: home screen with all 8 games, then the create form with the player picker
   await import('../public/js/app.js');
   await tick(20);
-  assert.equal(w.document.querySelectorAll('.gamecard').length, 11);
+  assert.equal(w.document.querySelectorAll('.gamecard').length, 15);
   (w.document.querySelector('[data-game="tug"]') as HTMLElement).click();
   await tick();
   const picks = [...w.document.querySelectorAll('.sizechoice')] as HTMLElement[];
@@ -99,7 +99,7 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   assert.match(text(), /0\/4/);
 
   // ---- every mini game, every player count, every seat
-  const games: G.GameId[] = ['tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades'];
+  const games: G.GameId[] = ['tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls'];
   for (const game of games) for (const n of [2, 3, 4]) {
     const st = room(game, n);
     G.startMini(st, T0, () => 0);
@@ -154,10 +154,30 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   await push(snap(st, 1));
   assert.match(text(), /Hard|Medium/);
 
+  st = room('typing', 3); G.startMini(st, T0, () => 0);
+  await push(snap(st, 1, T0 + 5000));
+  assert.equal(w.document.querySelectorAll('.tch').length, G.TYPING_TEXTS[(st.mg as G.TypingState).order[0]].length, 'the text to type');
+  assert.equal(w.document.querySelectorAll('.tugbar').length, 3, 'a progress bar per player');
+  st = room('wordle', 4); G.startMini(st, T0, () => 0);
+  G.miniAction(st, 0, { a: 'guess', text: 'about' } as any, T0 + 10);
+  await push(snap(st, 0, T0 + 20));
+  assert.equal(w.document.querySelectorAll('.wrow').length, 6);
+  assert.equal(w.document.querySelectorAll('.wother').length, 3, 'the other players show colours only');
+  assert.match(w.document.querySelector('.wgrid')!.textContent ?? '', /ABOUT/, 'my own letters');
+  await push(snap(st, 1, T0 + 20));
+  assert.ok(!(w.document.querySelector('.wgrid')!.textContent ?? '').includes('ABOUT'), 'nobody else sees my letters');
+  st = room('codequiz', 2); G.startMini(st, T0, () => 0);
+  await push(snap(st, 0, T0 + 5000));
+  assert.equal(w.document.querySelectorAll('.cqopt').length, 4);
+  st = room('bulls', 3); G.startMini(st, T0, () => 0);
+  G.miniAction(st, st.turn, { a: 'guess', text: '0123' } as any, T0 + 5);
+  await push(snap(st, 2, T0 + 10));
+  assert.equal(w.document.querySelectorAll('.bullsrow').length, 1);
+
   // ---- events never throw
   const stEv = room('chain', 3); G.startMini(stEv, T0, () => 0);
   await push(snap(stEv, 0));
-  for (const ev of [{ kind: 'timeout', seat: 1, out: true }, { kind: 'gave_up', seat: 2 }, { kind: 'open', seat: 1, cell: 3, bomb: true, name: 'Load Shedding' }, { kind: 'hint_asked', seat: 1 }, { kind: 'hint_declined', seat: 0, to: 0 }, { kind: 'round', winner: 2 }, { kind: 'qresult', winner: 2, name: 'Chai' }, { kind: 'chain_hint', seat: 2 }, { kind: 'flip', seat: 1, cell: 2 }, { kind: 'match', seat: 1 }, { kind: 'nomatch', seat: 0 }]) {
+  for (const ev of [{ kind: 'timeout', seat: 1, out: true }, { kind: 'gave_up', seat: 2 }, { kind: 'open', seat: 1, cell: 3, bomb: true, name: 'Load Shedding' }, { kind: 'hint_asked', seat: 1 }, { kind: 'hint_declined', seat: 0, to: 0 }, { kind: 'round', winner: 2 }, { kind: 'qresult', winner: 2, name: 'Chai' }, { kind: 'chain_hint', seat: 2 }, { kind: 'flip', seat: 1, cell: 2 }, { kind: 'match', seat: 1 }, { kind: 'nomatch', seat: 0 }, { kind: 'typed', seat: 2 }, { kind: 'typing_result', order: [2] }, { kind: 'bulls_guess', seat: 1, bulls: 1, cows: 1 }]) {
     ws.onmessage({ data: JSON.stringify({ t: 'event', kind: 'mg', ev }) });
   }
 
