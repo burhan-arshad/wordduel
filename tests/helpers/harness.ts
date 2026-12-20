@@ -25,27 +25,52 @@ class WsAwareResponse extends RealResponse {
 (globalThis as any).Response = WsAwareResponse;
 
 // ---- D1 over node:sqlite
+// Older Node versions (22.5 - 22.12) fail with "column index out of range" when a statement uses numbered placeholders (?1, ?2, ?1 again...)
+// and the values are passed positionally. So every statement is rewritten to plain "?" placeholders with the values expanded in order of use:
+// the same SQL behaves identically on every Node version that has node:sqlite.
+function expand(sql: string, params: unknown[]): { sql: string; params: unknown[] } {
+  if (!/\?\d/.test(sql)) return { sql, params }; // only statements with numbered placeholders need the rewrite
+  const out: unknown[] = [];
+  let top = 0; // SQLite rule: a plain "?" takes the number after the highest one used so far (so "?1 ... IN (?, ?)" means 1, 2, 3)
+  // quoted text ('...?v=1') is skipped: a ? inside a string literal is not a placeholder
+  const text = sql.replace(/('(?:[^']|'')*')|\?(\d+)?/g, (m, quoted, n) => {
+    if (quoted) return m;
+    const i = n ? Number(n) : top + 1; top = Math.max(top, i); out.push(params[i - 1]); return '?';
+  });
+  return { sql: text, params: out };
+}
+/** node:sqlite with the placeholder rewrite above, for the tests that talk to SQLite directly. */
+function compat(raw: DatabaseSync) {
+  return {
+    exec: (sql: string) => raw.exec(sql),
+    prepare: (sql: string) => ({
+      run: (...p: unknown[]) => { const e = expand(sql, p); return raw.prepare(e.sql).run(...(e.params as any[])); },
+      get: (...p: unknown[]) => { const e = expand(sql, p); return raw.prepare(e.sql).get(...(e.params as any[])); },
+      all: (...p: unknown[]) => { const e = expand(sql, p); return raw.prepare(e.sql).all(...(e.params as any[])); },
+    }),
+  };
+}
 class Stmt {
-  constructor(private db: DatabaseSync, private sql: string, private params: unknown[] = []) {}
+  constructor(private db: ReturnType<typeof compat>, private sql: string, private params: unknown[] = []) {}
   bind(...p: unknown[]) { return new Stmt(this.db, this.sql, p.map((v) => (v === undefined ? null : v))); }
-  private prep() { return this.db.prepare(this.sql); }
   async run() {
-    const r = this.prep().run(...(this.params as any[]));
+    const r = this.db.prepare(this.sql).run(...this.params) as { changes: number | bigint };
     return { results: [], success: true, meta: { changes: Number(r.changes) } };
   }
   async all<T>() {
-    const rows = this.prep().all(...(this.params as any[])) as T[];
+    const rows = this.db.prepare(this.sql).all(...this.params) as T[];
     return { results: rows.map((r) => ({ ...r })), success: true, meta: { changes: 0 } };
   }
   async first<T>() {
-    const row = this.prep().get(...(this.params as any[])) as T | undefined;
+    const row = this.db.prepare(this.sql).get(...this.params) as T | undefined;
     return row ? ({ ...row } as T) : null;
   }
 }
 export function createDb() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec('PRAGMA foreign_keys = ON;');
-  for (const f of readdirSync(join(root, 'migrations')).filter((n) => n.endsWith('.sql')).sort()) sqlite.exec(readFileSync(join(root, 'migrations', f), 'utf8'));
+  const raw = new DatabaseSync(':memory:');
+  raw.exec('PRAGMA foreign_keys = ON;');
+  for (const f of readdirSync(join(root, 'migrations')).filter((n) => n.endsWith('.sql')).sort()) raw.exec(readFileSync(join(root, 'migrations', f), 'utf8'));
+  const sqlite = compat(raw);
   return {
     sqlite,
     prepare: (sql: string) => new Stmt(sqlite, sql),
@@ -238,5 +263,21 @@ export async function beginMatch(env: TestEnv, p1: Player, p2: Player, w1 = 'BAN
   await p2.send({ t: 'word', word: w2 });
   const first = p1.state().turn as number;
   return { first, firstP: first === 0 ? p1 : p2, secondP: first === 0 ? p2 : p1 };
+}
+/** Create a room for `n` players (2-4) and join the others; returns every player with an open socket. */
+export async function startRoomN(env: TestEnv, game: string | undefined, n: number, names = ['Alice', 'Bob', 'Cara', 'Dan']) {
+  const c = await api(env, 'POST', '/api/rooms', { nickname: names[0], avatar: 'fox', game, maxPlayers: n });
+  if (c.status !== 200) throw new Error(JSON.stringify(c.data));
+  const joins = [] as { token: string; guestId: string }[];
+  for (let i = 1; i < n; i++) {
+    const j = await api(env, 'POST', '/api/rooms/join', { code: c.data.code, nickname: names[i], avatar: 'cat' });
+    if (j.status !== 200) throw new Error(JSON.stringify(j.data));
+    joins.push({ token: j.data.token, guestId: j.data.guestId });
+  }
+  const ps: Player[] = [];
+  ps.push(await connect(env, c.data.code, c.data.token, names[0]));
+  ps[0].guestId = c.data.guestId; ps[0].seat = 0;
+  for (let i = 1; i < n; i++) { const p = await connect(env, c.data.code, joins[i - 1].token, names[i]); p.guestId = joins[i - 1].guestId; p.seat = i; ps.push(p); }
+  return { code: c.data.code as string, ps };
 }
 export { worker };

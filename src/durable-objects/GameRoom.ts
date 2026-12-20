@@ -4,7 +4,7 @@ import type { Env } from '../types';
 import * as E from '../game/engine';
 import type { Guest, RoomState, TrackRef } from '../game/engine';
 import { findGuestIdByToken } from '../database/players';
-import { insertChat, insertRematch, markMatchStarted, persistMatch, setMatchPlayer2 } from '../database/matches';
+import { insertChat, insertRematch, markMatchStarted, persistMatch, addMatchPlayer } from '../database/matches';
 import { setRoomStatus } from '../database/rooms';
 import { RateLimiter } from '../utils/rateLimit';
 import { miniAction, miniDeadline, miniTick, miniView, isGameId, type MiniOutcome } from '../game/games';
@@ -38,6 +38,7 @@ export class GameRoom {
     this.ctx.blockConcurrencyWhile(async () => {
       this.state = (await this.ctx.storage.get<RoomState>('room')) ?? null;
       if (this.state && !this.state.game) { this.state.game = 'wordduel'; this.state.mg = null; } // rooms saved before multi-game support
+      if (this.state && !this.state.maxPlayers) this.state.maxPlayers = 2; // rooms saved before 2-4 player support
     });
   }
 
@@ -49,9 +50,9 @@ export class GameRoom {
     try {
       if (url.pathname === '/ws') return this.upgrade(request);
       if (request.method === 'POST' && url.pathname === '/init') {
-        const b = (await request.json()) as { code: string; matchId: string; player: Guest; settings: RoomState['settings']; game?: string };
+        const b = (await request.json()) as { code: string; matchId: string; player: Guest; settings: RoomState['settings']; game?: string; maxPlayers?: number };
         if (this.state) return this.reply({ ok: false, code: 'exists' }, 409);
-        this.state = E.createRoom({ code: b.code, matchId: b.matchId, creator: b.player, settings: b.settings, now, game: isGameId(b.game) ? b.game : 'wordduel' });
+        this.state = E.createRoom({ code: b.code, matchId: b.matchId, creator: b.player, settings: b.settings, now, game: isGameId(b.game) ? b.game : 'wordduel', maxPlayers: b.maxPlayers });
         await this.save();
         return this.reply({ ok: true, seat: 0 });
       }
@@ -61,7 +62,7 @@ export class GameRoom {
         const res = E.joinRoom(this.state, b.player, now, { allowNew: b.allowNew });
         if (!res.ok) return this.reply(res, res.code === 'room_full' ? 409 : 400);
         if (!res.rejoined) {
-          await this.d1(() => setMatchPlayer2(this.env.DB, this.state!.matchId, b.player.id, b.player.nickname));
+          await this.d1(() => addMatchPlayer(this.env.DB, this.state!.matchId, res.seat, b.player.id, b.player.nickname, this.state!.players.length));
           await this.save();
           await this.broadcast();
         }
@@ -155,7 +156,7 @@ export class GameRoom {
     const expired = E.expireHints(s, now);
     for (const r of expired) {
       this.send(r.requester, { t: 'event', kind: 'hint_expired', requestId: r.id, type: r.type });
-      this.send(1 - r.requester, { t: 'event', kind: 'hint_expired', requestId: r.id, type: r.type, incoming: true });
+      this.send(E.targetOf(s, r.requester), { t: 'event', kind: 'hint_expired', requestId: r.id, type: r.type, incoming: true });
     }
     if (now - s.lastActivity >= IDLE_TTL_MS) {
       await this.close('idle timeout');
@@ -247,7 +248,7 @@ export class GameRoom {
         await this.save();
         await this.reschedule();
         await this.broadcast();
-        this.send(1 - seat, { t: 'event', kind: 'hint_incoming', type: res.request.type, from: s.players[seat].nickname });
+        this.send(E.targetOf(s, seat), { t: 'event', kind: 'hint_incoming', type: res.request.type, from: s.players[seat].nickname });
         return;
       }
 
@@ -286,7 +287,7 @@ export class GameRoom {
         if (!res.ok) return this.fail(ws, res);
         await this.save();
         await this.broadcast();
-        this.send(1 - seat, { t: 'event', kind: 'hint_cancelled', requestId: res.request.id });
+        this.send(E.targetOf(s, seat), { t: 'event', kind: 'hint_cancelled', requestId: res.request.id });
         return;
       }
 
@@ -321,9 +322,9 @@ export class GameRoom {
       case 'mg': {
         const out = miniAction(s, seat, msg as { a?: unknown }, now);
         if ('ok' in out) return this.fail(ws, out);
-        if (out.relay) this.send(out.relay.to, out.relay.payload);
+        if (out.relay) for (const to of out.relay.to) this.send(to, out.relay.payload);
         if (out.light) {
-          for (const i of [0, 1]) this.send(i, { t: 'mgv', mini: miniView(s, i, now) });
+          for (let i = 0; i < s.players.length; i++) this.send(i, { t: 'mgv', mini: miniView(s, i, now) });
           if (now - this.lastSave > 1500) await this.save(false);
         } else if (out.changed) {
           await this.save();
@@ -390,7 +391,7 @@ export class GameRoom {
     const connected = this.connected();
     return {
       ok: true,
-      code: s.code, game: s.game, matchId: s.matchId, phase: s.phase, closed: s.closed, closedReason: s.closedReason,
+      code: s.code, game: s.game, maxPlayers: E.capacity(s), matchId: s.matchId, phase: s.phase, closed: s.closed, closedReason: s.closedReason,
       createdAt: s.createdAt, startedAt: s.startedAt, lastActivity: s.lastActivity, turn: s.turn, turnNumber: s.turnNumber,
       players: s.players.map((p, i) => ({
         nickname: p.nickname, avatar: p.avatar, connected: connected[i], ready: p.ready, wordSubmitted: !!p.word,
@@ -404,7 +405,7 @@ export class GameRoom {
   }
 
   private connected(): boolean[] {
-    const out = [false, false];
+    const out: boolean[] = (this.state?.players ?? []).map(() => false);
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (att?.authed && att.seat >= 0) out[att.seat] = true;
@@ -463,8 +464,8 @@ export class GameRoom {
   }
 
   private sendAll(payload: object) {
-    this.send(0, payload);
-    this.send(1, payload);
+    const n = this.state?.players.length ?? 2;
+    for (let i = 0; i < n; i++) this.send(i, payload);
   }
 
   private sendRaw(ws: WebSocket, payload: object) {

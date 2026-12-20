@@ -1,11 +1,15 @@
-// Pure rules for the two-player mini games (Tug of War, Word Chain, Draw and Guess, Connect Four).
+// Pure rules for the 2-4 player mini games (Tug of War, Word Chain, Draw and Guess, Connect Four, Minesweeper Duel, Tic-Tac-Toe, Emoji Quiz).
 // Same design as the WordDuel engine: server-authoritative, no I/O, fully unit-testable.
 // The Durable Object only forwards intents to `miniAction`/`miniTick` and broadcasts what comes out.
+// Every game works with 2, 3 or 4 players: with 2 players each game plays exactly like the original duel version.
 import type { RoomState } from './engine';
+import { isEnglishWord } from './dictionary';
 
-export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz';
-export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz'];
+export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz' | 'memory' | 'scramble' | 'charades';
+export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades'];
 export const isGameId = (v: unknown): v is GameId => typeof v === 'string' && (GAME_IDS as readonly string[]).includes(v);
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 4;
 
 type Fail = { ok: false; code: string; message: string };
 const fail = (code: string, message: string): Fail => ({ ok: false, code, message });
@@ -14,56 +18,85 @@ export interface MiniEvent { kind: string; [k: string]: unknown }
 export interface MiniOutcome {
   changed: boolean;          // state changed: save + broadcast the full snapshot
   finished: boolean;         // the match just ended
-  events: MiniEvent[];       // short notifications for both players (sounds, toasts)
+  events: MiniEvent[];       // short notifications for all players (sounds, toasts)
   light?: boolean;           // only the mini view changed (taps): send a small update instead of the full snapshot
-  relay?: { to: number; payload: object }; // forward a small message to one seat without touching state
+  relay?: { to: number[]; payload: object }; // forward a small message to some seats without touching state
 }
 const NOTHING: MiniOutcome = { changed: false, finished: false, events: [] };
 
-// WIN_POS is how many taps ahead you must get to drag the rope over. 80 (was 25) means a real fight: the rope no longer snaps over in a few clicks.
+// WIN_POS is how many taps ahead of the best opponent you must get to drag the rope over.
 export const TUG = { COUNTDOWN_MS: 3500, ROUND_MS: 12_000, WIN_POS: 80, MAX_TAPS_PER_SEC: 12, FIRST_TO: 2, MAX_ROUNDS: 3, MAX_BATCH: 12 };
 // Relaxed timer: 45 s per word at the start, shrinking 1 s every 3 words down to a 20 s floor. Each player gets 2 hints per game.
 export const CHAIN = { MIN_LEN: 3, MAX_LEN: 20, START_MS: 45_000, MIN_MS: 20_000, KEEP: 400, HINTS_PER_GAME: 2 };
-// Chill timer: 2 minutes per drawing. The guesser may ask the drawer for 1 hint per round (a hinted guess scores HINT_PENALTY less).
-export const DRAW = { ROUNDS: 4, ROUND_MS: 120_000, REVEAL_MS: 6_000, MAX_HINT_LEN: 40, HINT_PENALTY: 20, MAX_STROKES: 250, MAX_POINTS: 6000, MAX_CHUNK: 80, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
+// Chill timer: 2 minutes per drawing. ROUNDS is the 2-player length; every player draws twice (see drawRounds).
+export const DRAW = { HARD_SHARE: 0.65, ROUNDS: 4, ROUND_MS: 120_000, REVEAL_MS: 6_000, MAX_HINT_LEN: 40, HINT_PENALTY: 20, MAX_STROKES: 250, MAX_POINTS: 6000, MAX_CHUNK: 80, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
+export const drawRounds = (players: number): number => players * 2;
+// Connect Four, Tic-Tac-Toe and Minesweeper grow with the number of players. The constants below are the 2-player sizes.
 export const C4 = { COLS: 7, ROWS: 6 };
+export const c4Dims = (players: number): { cols: number; rows: number } => ({ 2: { cols: 7, rows: 6 }, 3: { cols: 8, rows: 7 }, 4: { cols: 9, rows: 7 } }[players] ?? { cols: 7, rows: 6 });
 export const TTT = { ROUNDS: 3, FIRST_TO: 2, NEXT_MS: 2500 };
+/** 2 players: classic 3x3, best of 3. 3 players: 4x4. 4 players: 5x5 (three in a row). With 3 or 4 players everybody starts one round, most rounds won wins. */
+export const tttDims = (players: number): { cols: number; rows: number; need: number; rounds: number; firstTo: number } =>
+  players <= 2 ? { cols: 3, rows: 3, need: 3, rounds: TTT.ROUNDS, firstTo: TTT.FIRST_TO }
+    : players === 3 ? { cols: 4, rows: 4, need: 3, rounds: 3, firstTo: 99 } : { cols: 5, rows: 5, need: 3, rounds: 4, firstTo: 99 };
 export const MINES = { COLS: 6, ROWS: 6, BOMBS: 6 };
+export const minesDims = (players: number): { cols: number; rows: number; bombs: number } =>
+  players <= 2 ? { cols: MINES.COLS, rows: MINES.ROWS, bombs: MINES.BOMBS } : players === 3 ? { cols: 7, rows: 6, bombs: 8 } : { cols: 8, rows: 6, bombs: 10 };
 export const QUIZ = { ROUNDS: 10, START_MS: 3000, CLUE_MS: 10_000, ROUND_MS: 25_000, REVEAL_MS: 3500, MAX_GUESS_LEN: 40, KEEP_WRONG: 8 };
+export const SCRAMBLE = { ROUNDS: 10, START_MS: 3000, HINT_MS: 12_000, ROUND_MS: 30_000, REVEAL_MS: 3500, MAX_GUESS_LEN: 20, KEEP_WRONG: 8 };
+export const MEMORY = { HIDE_MS: 1400 };
+/** Memory Match: 4x4 (8 pairs) for 2 players, 5x4 (10 pairs) for 3, 6x4 (12 pairs) for 4. */
+export const memoryDims = (players: number): { cols: number; rows: number } => (players <= 2 ? { cols: 4, rows: 4 } : players === 3 ? { cols: 5, rows: 4 } : { cols: 6, rows: 4 });
+export const CHARADES = { ROUND_MS: 90_000, REVEAL_MS: 6_000, MAX_EMOJIS: 10, MAX_GUESS_LEN: 40, KEEP_GUESSES: 30 };
+export const charadesRounds = (players: number): number => players * 2;
 
 // ---------------------------------------------------------------- state shapes
 export interface TugState {
-  kind: 'tug'; round: number; wins: [number, number]; pos: number; taps: [number, number]; total: [number, number];
+  kind: 'tug'; round: number; wins: number[]; pos: number; taps: number[]; total: number[];
   startAt: number; endAt: number; lastRound: { winner: number | null; reason: 'rope' | 'time' } | null; summary: string | null;
 }
 export interface ChainState {
   kind: 'chain'; words: { w: string; seat: number }[]; need: string; deadline: number; summary: string | null;
-  hintsUsed: [number, number]; hint: { seat: number; need: string; text: string } | null; // a hint is private to the player who asked for it
+  hintsUsed: number[]; hint: { seat: number; need: string; text: string } | null; // a hint is private to the player who asked for it
+  out: boolean[]; // players who ran out of time or gave up (only possible with 3 or 4 players; with 2 the match ends right away)
 }
 export interface Stroke { id: string; c: number; w: number; pts: number[] } // pts is a flat [x0,y0,x1,y1,...] list, 0..1000
+export interface DrawHint { status: 'none' | 'asked' | 'given'; text: string | null; pos: number | null; by: number | null } // pos = index of a revealed letter, by = who asked
 export interface DrawState {
-  kind: 'draw'; round: number; scores: [number, number]; drawer: number; word: string; used: string[];
+  kind: 'draw'; round: number; scores: number[]; drawer: number; word: string; used: string[];
   stage: 'draw' | 'reveal'; endAt: number; revealUntil: number; strokes: Stroke[]; points: number;
-  guesses: { seat: number; text: string }[]; skipUsed: boolean; last: { word: string; solved: boolean; gain: [number, number] } | null; summary: string | null;
-  hint: DrawHint; // one hint per round, asked by the guesser and given by the drawer
+  guesses: { seat: number; text: string }[]; skipUsed: boolean; last: { word: string; solved: boolean; gain: number[]; by: number | null } | null; summary: string | null;
+  hint: DrawHint; // one hint per round, asked by a guesser and given by the drawer
 }
-export interface DrawHint { status: 'none' | 'asked' | 'given'; text: string | null; pos: number | null } // pos = index of a revealed letter
-const noHint = (): DrawHint => ({ status: 'none', text: null, pos: null });
+const noHint = (): DrawHint => ({ status: 'none', text: null, pos: null, by: null });
 export interface C4State {
-  kind: 'connect4'; board: number[]; moves: number; last: number | null; win: number[] | null; summary: string | null;
+  kind: 'connect4'; board: number[]; cols: number; rows: number; moves: number; last: number | null; win: number[] | null; summary: string | null;
 }
 export interface TttState {
-  kind: 'ttt'; board: number[]; round: number; wins: [number, number]; first: number; stage: 'play' | 'between'; nextAt: number;
-  win: number[] | null; last: { winner: number | null } | null; summary: string | null;
+  kind: 'ttt'; board: number[]; cols: number; rows: number; need: number; rounds: number; firstTo: number; round: number; wins: number[]; first: number;
+  stage: 'play' | 'between'; nextAt: number; win: number[] | null; last: { winner: number | null } | null; summary: string | null;
 }
 export interface MinesState {
-  kind: 'mines'; open: number[]; by: number[]; bomb: number[]; placed: boolean; item: number[]; bname: number[]; hit: number | null; last: number | null; summary: string | null;
+  kind: 'mines'; cols: number; rows: number; bombs: number; out: boolean[];
+  open: number[]; by: number[]; bomb: number[]; placed: boolean; item: number[]; bname: number[]; hit: number | null; last: number | null; summary: string | null;
 }
 export interface QuizState {
-  kind: 'quiz'; round: number; scores: [number, number]; order: number[]; stage: 'ask' | 'reveal'; startAt: number; clueAt: number; endAt: number; revealUntil: number;
+  kind: 'quiz'; round: number; scores: number[]; order: number[]; stage: 'ask' | 'reveal'; startAt: number; clueAt: number; endAt: number; revealUntil: number;
   clueOut: boolean; wrong: { seat: number; text: string }[]; last: { name: string; winner: number | null } | null; summary: string | null;
 }
-export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState;
+export interface MemoryState {
+  kind: 'memory'; cols: number; rows: number; deck: number[]; matched: number[]; up: number[]; scores: number[];
+  stage: 'pick' | 'hide'; hideAt: number; last: { seat: number; match: boolean } | null; summary: string | null;
+}
+export interface ScrambleState {
+  kind: 'scramble'; round: number; scores: number[]; order: number[]; letters: string; stage: 'ask' | 'reveal'; startAt: number; hintAt: number; endAt: number; revealUntil: number;
+  hintOut: boolean; wrong: { seat: number; text: string }[]; last: { word: string; winner: number | null } | null; summary: string | null;
+}
+export interface CharadesState {
+  kind: 'charades'; round: number; scores: number[]; describer: number; word: string; used: string[]; stage: 'play' | 'reveal'; endAt: number; revealUntil: number;
+  emojis: string[]; guesses: { seat: number; text: string }[]; skipUsed: boolean; last: { word: string; solved: boolean; gain: number[]; by: number | null } | null; summary: string | null;
+}
+export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState | MemoryState | ScrambleState | CharadesState;
 
 // ---------------------------------------------------------------- helpers
 function finishMini(s: RoomState, winner: number | null, summary: string, now: number): void {
@@ -73,11 +106,43 @@ function finishMini(s: RoomState, winner: number | null, summary: string, now: n
   for (const p of s.players) p.playAgain = false;
   if (s.mg) s.mg.summary = summary;
 }
-const other = (seat: number) => 1 - seat;
+const zeros = (n: number): number[] => new Array(n).fill(0);
+const nextSeat = (s: RoomState, seat: number): number => (seat + 1) % s.players.length;
+/** The next seat after `seat` that has not been eliminated. */
+function nextAlive(s: RoomState, out: boolean[], seat: number): number {
+  const n = s.players.length;
+  for (let i = 1; i <= n; i++) { const j = (seat + i) % n; if (!out[j]) return j; }
+  return seat;
+}
+const aliveSeats = (s: RoomState, out: boolean[]): number[] => s.players.map((_, i) => i).filter((i) => !out[i]);
+/** The single seat with the highest value, or null when the top value is shared. */
+function topSeat(values: number[]): number | null {
+  const max = Math.max(...values);
+  const best = values.flatMap((v, i) => (v === max ? [i] : []));
+  return best.length === 1 ? best[0] : null;
+}
+const sortedDesc = (values: number[]): number[] => [...values].sort((a, b) => b - a);
+const everyoneExcept = (s: RoomState, seat: number): number[] => s.players.map((_, i) => i).filter((i) => i !== seat);
 
-/** Start (or restart) a mini game. `firstSeat` is the seat that moves/draws first. */
+/** Rooms saved before 2-4 player support hold fixed two-player arrays and no board sizes: fill in what is missing. */
+function upgradeLegacy(s: RoomState): void {
+  const m = s.mg;
+  if (!m) return;
+  const n = s.players.length;
+  switch (m.kind) {
+    case 'connect4': { const d = c4Dims(2); m.cols ??= d.cols; m.rows ??= d.rows; break; }
+    case 'ttt': { const d = tttDims(2); m.cols ??= d.cols; m.rows ??= d.rows; m.need ??= d.need; m.rounds ??= d.rounds; m.firstTo ??= d.firstTo; break; }
+    case 'mines': { const d = minesDims(2); m.cols ??= d.cols; m.rows ??= d.rows; m.bombs ??= d.bombs; m.out ??= new Array(n).fill(false); break; }
+    case 'chain': m.out ??= new Array(n).fill(false); m.hintsUsed ??= zeros(n); break;
+    case 'draw': m.hint ??= noHint(); m.hint.by ??= null; break;
+    default: break;
+  }
+}
+
+/** Start (or restart) a mini game for however many players are in the room (2 to 4). */
 export function startMini(s: RoomState, now: number, rand: () => number = Math.random): void {
-  const first = rand() < 0.5 ? 0 : 1;
+  const n = s.players.length;
+  const first = Math.min(n - 1, Math.floor(rand() * n));
   s.phase = 'playing';
   s.startedAt = now;
   s.endedAt = null;
@@ -86,33 +151,39 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
   s.turnNumber = 1;
   for (const p of s.players) Object.assign(p, { ready: true, playAgain: false, attempts: 0, correct: 0, wrong: 0 });
   switch (s.game) {
-    case 'connect4':
-      s.mg = { kind: 'connect4', board: new Array(C4.COLS * C4.ROWS).fill(0), moves: 0, last: null, win: null, summary: null };
+    case 'connect4': {
+      const d = c4Dims(n);
+      s.mg = { kind: 'connect4', board: zeros(d.cols * d.rows), cols: d.cols, rows: d.rows, moves: 0, last: null, win: null, summary: null };
       break;
+    }
     case 'chain': {
       const letters = 'ABCDEFGHILMNOPRSTW';
-      s.mg = { kind: 'chain', words: [], need: letters[Math.floor(rand() * letters.length)], deadline: now + CHAIN.START_MS, summary: null, hintsUsed: [0, 0], hint: null };
+      s.mg = { kind: 'chain', words: [], need: letters[Math.floor(rand() * letters.length)], deadline: now + CHAIN.START_MS, summary: null, hintsUsed: zeros(n), hint: null, out: new Array(n).fill(false) };
       break;
     }
     case 'tug':
       s.turn = -1;
-      s.mg = { kind: 'tug', round: 1, wins: [0, 0], pos: 0, taps: [0, 0], total: [0, 0], startAt: now + TUG.COUNTDOWN_MS, endAt: now + TUG.COUNTDOWN_MS + TUG.ROUND_MS, lastRound: null, summary: null };
+      s.mg = { kind: 'tug', round: 1, wins: zeros(n), pos: 0, taps: zeros(n), total: zeros(n), startAt: now + TUG.COUNTDOWN_MS, endAt: now + TUG.COUNTDOWN_MS + TUG.ROUND_MS, lastRound: null, summary: null };
       break;
     case 'draw': {
       const word = pickWord([], rand);
-      s.mg = { kind: 'draw', round: 1, scores: [0, 0], drawer: first, word, used: [word], stage: 'draw', endAt: now + DRAW.ROUND_MS, revealUntil: 0, strokes: [], points: 0, guesses: [], skipUsed: false, last: null, summary: null, hint: noHint() };
+      s.mg = { kind: 'draw', round: 1, scores: zeros(n), drawer: first, word, used: [word], stage: 'draw', endAt: now + DRAW.ROUND_MS, revealUntil: 0, strokes: [], points: 0, guesses: [], skipUsed: false, last: null, summary: null, hint: noHint() };
       break;
     }
-    case 'tictactoe':
-      s.mg = { kind: 'ttt', board: new Array(9).fill(0), round: 1, wins: [0, 0], first, stage: 'play', nextAt: 0, win: null, last: null, summary: null };
+    case 'tictactoe': {
+      const d = tttDims(n);
+      s.mg = { kind: 'ttt', board: zeros(d.cols * d.rows), cols: d.cols, rows: d.rows, need: d.need, rounds: d.rounds, firstTo: d.firstTo, round: 1, wins: zeros(n), first, stage: 'play', nextAt: 0, win: null, last: null, summary: null };
       break;
+    }
     case 'mines': {
-      const n = MINES.COLS * MINES.ROWS;
+      const d = minesDims(n);
+      const cells = d.cols * d.rows;
       const perm = shuffle(MINE_ITEMS.map((_, i) => i), rand);
       s.mg = {
-        kind: 'mines', open: new Array(n).fill(0), by: new Array(n).fill(-1), bomb: new Array(n).fill(0), placed: false,
-        item: Array.from({ length: n }, (_, i) => perm[i % perm.length]),
-        bname: Array.from({ length: n }, () => Math.floor(rand() * MINE_BOMBS.length)),
+        kind: 'mines', cols: d.cols, rows: d.rows, bombs: d.bombs, out: new Array(n).fill(false),
+        open: zeros(cells), by: new Array(cells).fill(-1), bomb: zeros(cells), placed: false,
+        item: Array.from({ length: cells }, (_, i) => perm[i % perm.length]),
+        bname: Array.from({ length: cells }, () => Math.floor(rand() * MINE_BOMBS.length)),
         hit: null, last: null, summary: null,
       };
       break;
@@ -120,8 +191,27 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
     case 'quiz': {
       s.turn = -1; // everybody answers at the same time
       const order = shuffle(QUIZ_QUESTIONS.map((_, i) => i), rand).slice(0, QUIZ.ROUNDS);
-      s.mg = { kind: 'quiz', round: 1, scores: [0, 0], order, stage: 'ask', startAt: 0, clueAt: 0, endAt: 0, revealUntil: 0, clueOut: false, wrong: [], last: null, summary: null };
+      s.mg = { kind: 'quiz', round: 1, scores: zeros(n), order, stage: 'ask', startAt: 0, clueAt: 0, endAt: 0, revealUntil: 0, clueOut: false, wrong: [], last: null, summary: null };
       quizBegin(s.mg, now + QUIZ.START_MS);
+      break;
+    }
+    case 'memory': {
+      const d = memoryDims(n);
+      const pairs = (d.cols * d.rows) / 2;
+      const deck = shuffle([...Array(pairs).keys(), ...Array(pairs).keys()], rand);
+      s.mg = { kind: 'memory', cols: d.cols, rows: d.rows, deck, matched: new Array(deck.length).fill(-1), up: [], scores: zeros(n), stage: 'pick', hideAt: 0, last: null, summary: null };
+      break;
+    }
+    case 'scramble': {
+      s.turn = -1;
+      const order = shuffle(SCRAMBLE_WORDS.map((_, i) => i), rand).slice(0, SCRAMBLE.ROUNDS);
+      s.mg = { kind: 'scramble', round: 1, scores: zeros(n), order, letters: '', stage: 'ask', startAt: 0, hintAt: 0, endAt: 0, revealUntil: 0, hintOut: false, wrong: [], last: null, summary: null };
+      scrambleBegin(s.mg, now + SCRAMBLE.START_MS, rand);
+      break;
+    }
+    case 'charades': {
+      const word = pickPhrase([], rand);
+      s.mg = { kind: 'charades', round: 1, scores: zeros(n), describer: first, word, used: [word], stage: 'play', endAt: now + CHARADES.ROUND_MS, revealUntil: 0, emojis: [], guesses: [], skipUsed: false, last: null, summary: null };
       break;
     }
     default:
@@ -139,6 +229,9 @@ export function miniDeadline(s: RoomState): number | null {
     case 'draw': return m.stage === 'draw' ? m.endAt : m.revealUntil;
     case 'ttt': return m.stage === 'between' ? m.nextAt : null;
     case 'quiz': return m.stage === 'reveal' ? m.revealUntil : m.clueOut ? m.endAt : m.clueAt;
+    case 'memory': return m.stage === 'hide' ? m.hideAt : null;
+    case 'scramble': return m.stage === 'reveal' ? m.revealUntil : m.hintOut ? m.endAt : m.hintAt;
+    case 'charades': return m.stage === 'play' ? m.endAt : m.revealUntil;
     default: return null;
   }
 }
@@ -149,8 +242,9 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
   if (!m || s.game === 'wordduel') return fail('wrong_game', 'This room is not running a mini game.');
   if (typeof msg.a !== 'string') return fail('bad_message', 'Missing action.');
   // late taps / strokes that cross the final result on the wire are harmless: ignore them quietly
-  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
+  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open', 'flip', 'add'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The game has not started.');
+  upgradeLegacy(s);
   let r: MiniOutcome | Fail;
   switch (m.kind) {
     case 'connect4': r = c4Action(s, m, seat, msg, now); break;
@@ -160,6 +254,9 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
     case 'ttt': r = tttAction(s, m, seat, msg, now); break;
     case 'mines': r = minesAction(s, m, seat, msg, now, rand); break;
     case 'quiz': r = quizAction(s, m, seat, msg, now); break;
+    case 'memory': r = memoryAction(s, m, seat, msg, now); break;
+    case 'scramble': r = scrambleAction(s, m, seat, msg, now, rand); break;
+    case 'charades': r = charadesAction(s, m, seat, msg, now, rand); break;
   }
   if ('ok' in r) return r;
   if (r.changed || r.light) s.lastActivity = now;
@@ -169,59 +266,65 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
 export function miniTick(s: RoomState, now: number, rand: () => number = Math.random): MiniOutcome {
   const m = s.mg;
   if (!m || s.phase !== 'playing') return NOTHING;
+  upgradeLegacy(s);
   switch (m.kind) {
     case 'tug': return tugTick(s, m, now);
     case 'chain': return chainTick(s, m, now);
     case 'draw': return drawTick(s, m, now, rand);
     case 'ttt': return tttTick(s, m, now);
     case 'quiz': return quizTick(s, m, now);
+    case 'memory': return memoryTick(s, m, now);
+    case 'scramble': return scrambleTick(s, m, now, rand);
+    case 'charades': return charadesTick(s, m, now, rand);
     default: return NOTHING;
   }
 }
 
-// ---------------------------------------------------------------- Connect Four
-function c4Check(board: number[], idx: number): number[] | null {
+// ---------------------------------------------------------------- Connect Four (7x6 for 2 players, 8x7 for 3, 9x7 for 4; connect four)
+/** The line of at least `need` equal discs through `idx`, as sorted indices, or null. */
+export function lineThrough(board: number[], idx: number, cols: number, rows: number, need: number): number[] | null {
   const me = board[idx];
-  const r0 = Math.floor(idx / C4.COLS), c0 = idx % C4.COLS;
+  if (!me) return null;
+  const r0 = Math.floor(idx / cols), c0 = idx % cols;
   for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
     const line = [idx];
     for (const sign of [1, -1]) {
       let r = r0 + dr * sign, c = c0 + dc * sign;
-      while (r >= 0 && r < C4.ROWS && c >= 0 && c < C4.COLS && board[r * C4.COLS + c] === me) {
-        line.push(r * C4.COLS + c);
+      while (r >= 0 && r < rows && c >= 0 && c < cols && board[r * cols + c] === me) {
+        line.push(r * cols + c);
         r += dr * sign; c += dc * sign;
       }
     }
-    if (line.length >= 4) return line;
+    if (line.length >= need) return line.sort((a, b) => a - b);
   }
   return null;
 }
-export const c4Winner = c4Check; // exported for tests
+export const c4Winner = (board: number[], idx: number, cols = C4.COLS, rows = C4.ROWS): number[] | null => lineThrough(board, idx, cols, rows, 4); // exported for tests
 
 function c4Action(s: RoomState, m: C4State, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
   if (msg.a !== 'drop') return fail('unknown_action', 'Unknown action.');
   if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
   const col = msg.col;
-  if (typeof col !== 'number' || !Number.isInteger(col) || col < 0 || col >= C4.COLS) return fail('invalid_move', 'Pick one of the 7 columns.');
+  if (typeof col !== 'number' || !Number.isInteger(col) || col < 0 || col >= m.cols) return fail('invalid_move', `Pick one of the ${m.cols} columns.`);
   let row = -1;
-  for (let r = C4.ROWS - 1; r >= 0; r--) if (m.board[r * C4.COLS + col] === 0) { row = r; break; }
+  for (let r = m.rows - 1; r >= 0; r--) if (m.board[r * m.cols + col] === 0) { row = r; break; }
   if (row < 0) return fail('column_full', 'That column is full.');
-  const idx = row * C4.COLS + col;
+  const idx = row * m.cols + col;
   m.board[idx] = seat + 1;
   m.moves++;
   m.last = idx;
   s.players[seat].attempts++;
-  const line = c4Check(m.board, idx);
+  const line = lineThrough(m.board, idx, m.cols, m.rows, 4);
   if (line) {
     m.win = line;
     finishMini(s, seat, `${s.players[seat].nickname} connected four!`, now);
     return { changed: true, finished: true, events: [{ kind: 'drop', seat, col }] };
   }
-  if (m.moves >= C4.COLS * C4.ROWS) {
+  if (m.moves >= m.cols * m.rows) {
     finishMini(s, null, 'The board is full. It is a draw!', now);
     return { changed: true, finished: true, events: [{ kind: 'drop', seat, col }] };
   }
-  s.turn = other(seat);
+  s.turn = nextSeat(s, seat);
   s.turnNumber++;
   return { changed: true, finished: false, events: [{ kind: 'drop', seat, col }] };
 }
@@ -253,7 +356,7 @@ const HINT_BANK: Record<string, string> = {
   U: 'umbrella unique uncle unit upper urban useful usual under unlock uphill update',
   V: 'violin village velvet valley victory vision volcano vanilla voice visitor vessel vapor',
   W: 'window winter wizard whisper wonder wallet water wisdom wagon walnut weather wheel',
-  X: 'xylophone xenon xerox xylem xenial',
+  X: 'xylophone xenon xerox xylem',
   Y: 'yellow yogurt yawn yacht yearly yonder young yard yesterday yoga yummy yarn',
   Z: 'zebra zipper zero zone zigzag zombie zenith zealous zodiac zoom zucchini zesty',
 };
@@ -269,6 +372,8 @@ export function chainHint(need: string, used: string[], nth: number, rand: () =>
 }
 
 // ---------------------------------------------------------------- Word Chain
+// 2 players: whoever runs out of time (or gives up) loses at once. With 3 or 4 players that player is knocked out and the others
+// carry on; the last player still in wins.
 export function chainLimitMs(wordCount: number): number {
   return Math.max(CHAIN.MIN_MS, CHAIN.START_MS - Math.floor(wordCount / 3) * 1000);
 }
@@ -279,20 +384,37 @@ export function validateChainWord(raw: unknown, need: string, used: string[]): {
   if (!/^[A-Z]+$/.test(word)) return fail('invalid_word', 'Use English letters only (A-Z), no spaces.');
   if (word.length < CHAIN.MIN_LEN || word.length > CHAIN.MAX_LEN) return fail('invalid_word', `Words need ${CHAIN.MIN_LEN}-${CHAIN.MAX_LEN} letters.`);
   if (word[0] !== need) return fail('wrong_letter', `Your word must start with ${need}.`);
-  if (!/[AEIOUY]/.test(word) || /(.)\1\1/.test(word)) return fail('invalid_word', 'That does not look like a real word.');
   if (used.includes(word)) return fail('word_used', 'That word was already used.');
+  if (!isEnglishWord(word)) return fail('not_a_word', `"${word.toLowerCase()}" is not in the dictionary. Use a real English word.`);
   return { ok: true, word };
 }
 
-function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
-  if (msg.a === 'giveup') {
-    finishMini(s, other(seat), `${s.players[seat].nickname} gave up. ${s.players[other(seat)].nickname} wins!`, now);
-    return { changed: true, finished: true, events: [] };
+function chainEliminate(s: RoomState, m: ChainState, seat: number, why: 'timeout' | 'giveup', now: number): MiniOutcome {
+  m.out[seat] = true;
+  const name = s.players[seat].nickname;
+  const alive = aliveSeats(s, m.out);
+  if (alive.length <= 1) {
+    const w = alive[0] ?? null;
+    const winName = w === null ? '' : s.players[w].nickname;
+    finishMini(s, w, why === 'timeout' ? `${name} ran out of time. ${winName} wins!` : `${name} gave up. ${winName} wins!`, now);
+    return { changed: true, finished: true, events: why === 'timeout' ? [{ kind: 'timeout', seat }] : [] };
   }
+  if (s.turn === seat) { // it was their turn: the next player still in gets a fresh clock
+    s.turn = nextAlive(s, m.out, seat);
+    s.turnNumber++;
+    m.hint = null;
+    m.deadline = now + chainLimitMs(s.players.reduce((a, p) => a + p.attempts, 0));
+  }
+  return { changed: true, finished: false, events: [{ kind: why === 'timeout' ? 'timeout' : 'gave_up', seat, out: true }] };
+}
+
+function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (m.out[seat]) return fail('eliminated', 'You are out of this game. Watch the others finish!');
+  if (msg.a === 'giveup') return chainEliminate(s, m, seat, 'giveup', now);
   if (msg.a === 'hint') {
     if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
     if (now > m.deadline) return chainTick(s, m, now);
-    const used = (m.hintsUsed ??= [0, 0]); // rooms saved before hints existed
+    const used = m.hintsUsed;
     if (used[seat] >= CHAIN.HINTS_PER_GAME) return fail('no_hints_left', `You already used your ${CHAIN.HINTS_PER_GAME} hints in this game.`);
     const text = chainHint(m.need, m.words.map((x) => x.w), used[seat] + 1, rand);
     if (!text) return fail('no_hint', 'No hint available for this letter.');
@@ -311,8 +433,8 @@ function chainAction(s: RoomState, m: ChainState, seat: number, msg: { [k: strin
   s.players[seat].correct++;
   m.need = v.word[v.word.length - 1];
   m.hint = null; // a hint only lives for the turn it was asked in
-  m.deadline = now + chainLimitMs(s.players[0].attempts + s.players[1].attempts);
-  s.turn = other(seat);
+  m.deadline = now + chainLimitMs(s.players.reduce((a, p) => a + p.attempts, 0));
+  s.turn = nextAlive(s, m.out, seat);
   s.turnNumber++;
   return { changed: true, finished: false, events: [{ kind: 'word', seat, word: v.word }] };
 }
@@ -321,26 +443,28 @@ function chainTick(s: RoomState, m: ChainState, now: number): MiniOutcome {
   if (now < m.deadline) return NOTHING;
   const loser = s.turn;
   s.players[loser].wrong++;
-  finishMini(s, other(loser), `${s.players[loser].nickname} ran out of time. ${s.players[other(loser)].nickname} wins!`, now);
-  return { changed: true, finished: true, events: [{ kind: 'timeout', seat: loser }] };
+  return chainEliminate(s, m, loser, 'timeout', now);
 }
 
 // ---------------------------------------------------------------- Tug of War
+// 2 players: one rope, the knot moves with every tap. 3 or 4 players: everybody pulls for themselves; you win the round by getting
+// WIN_POS taps ahead of the BEST of the others, or by having the most taps when time runs out. Best of 3 rounds either way.
 function tugEndRound(s: RoomState, m: TugState, winner: number | null, reason: 'rope' | 'time', now: number): MiniOutcome {
+  const n = s.players.length;
   if (winner !== null) m.wins[winner]++;
   m.lastRound = { winner, reason };
   const events: MiniEvent[] = [{ kind: 'round', winner, reason, round: m.round }];
-  const decided = m.wins[0] >= TUG.FIRST_TO || m.wins[1] >= TUG.FIRST_TO;
+  const decided = Math.max(...m.wins) >= TUG.FIRST_TO;
   if (decided || m.round >= TUG.MAX_ROUNDS) {
-    for (const i of [0, 1]) s.players[i].attempts = m.total[i];
-    const w = m.wins[0] === m.wins[1] ? null : m.wins[0] > m.wins[1] ? 0 : 1;
-    const score = `${m.wins[0]}-${m.wins[1]}`;
-    finishMini(s, w, w === null ? `Tied ${score}. Nobody could break the deadlock!` : `${s.players[w].nickname} wins the tug of war ${w === 0 ? score : `${m.wins[1]}-${m.wins[0]}`}!`, now);
+    for (let i = 0; i < n; i++) s.players[i].attempts = m.total[i];
+    const w = topSeat(m.wins);
+    const score = sortedDesc(m.wins).join('-');
+    finishMini(s, w, w === null ? `Tied ${score}. Nobody could break the deadlock!` : `${s.players[w].nickname} wins the tug of war ${score}!`, now);
     return { changed: true, finished: true, events };
   }
   m.round++;
   m.pos = 0;
-  m.taps = [0, 0];
+  m.taps = zeros(n);
   m.startAt = now + TUG.COUNTDOWN_MS;
   m.endAt = m.startAt + TUG.ROUND_MS;
   return { changed: true, finished: false, events };
@@ -358,40 +482,100 @@ function tugAction(s: RoomState, m: TugState, seat: number, msg: { [k: string]: 
   if (accepted === 0) return NOTHING;
   m.taps[seat] += accepted;
   m.total[seat] += accepted;
-  m.pos += (seat === 0 ? 1 : -1) * accepted;
-  if (Math.abs(m.pos) >= TUG.WIN_POS) {
-    m.pos = Math.max(-TUG.WIN_POS, Math.min(TUG.WIN_POS, m.pos));
-    return tugEndRound(s, m, m.pos > 0 ? 0 : 1, 'rope', now);
+  if (s.players.length === 2) { // classic rope: the knot position is the difference of the two players' taps
+    m.pos += (seat === 0 ? 1 : -1) * accepted;
+    if (Math.abs(m.pos) >= TUG.WIN_POS) {
+      m.pos = Math.max(-TUG.WIN_POS, Math.min(TUG.WIN_POS, m.pos));
+      return tugEndRound(s, m, m.pos > 0 ? 0 : 1, 'rope', now);
+    }
+  } else if (tugLead(m, seat) >= TUG.WIN_POS) {
+    return tugEndRound(s, m, seat, 'rope', now);
   }
   return { changed: false, light: true, finished: false, events: [] };
 }
 
+/** How many taps `seat` is ahead of the best of the other players (negative when behind). */
+export function tugLead(m: { taps: number[] }, seat: number): number {
+  return m.taps[seat] - Math.max(...m.taps.filter((_, i) => i !== seat));
+}
+
 function tugTick(s: RoomState, m: TugState, now: number): MiniOutcome {
   if (now < m.endAt) return NOTHING;
-  const winner = m.pos === 0 ? null : m.pos > 0 ? 0 : 1;
+  let winner: number | null;
+  if (s.players.length === 2) winner = m.pos === 0 ? null : m.pos > 0 ? 0 : 1;
+  else winner = Math.max(...m.taps) === 0 ? null : topSeat(m.taps);
   return tugEndRound(s, m, winner, 'time', now);
 }
 
 // ---------------------------------------------------------------- Draw and Guess
-export const DRAW_WORDS = [
-  'cat', 'dog', 'house', 'tree', 'sun', 'moon', 'star', 'car', 'bus', 'boat', 'plane', 'train', 'bike', 'fish', 'bird', 'horse', 'cow', 'duck', 'frog', 'snake',
-  'apple', 'banana', 'mango', 'pizza', 'burger', 'cake', 'egg', 'bread', 'tea', 'cup', 'spoon', 'knife', 'chair', 'table', 'bed', 'door', 'window', 'clock', 'lamp', 'key',
-  'phone', 'laptop', 'camera', 'guitar', 'drum', 'piano', 'book', 'pen', 'ball', 'kite', 'hat', 'shoe', 'sock', 'shirt', 'glasses', 'umbrella', 'bag', 'ring', 'crown', 'sword',
-  'flower', 'leaf', 'rose', 'cloud', 'rain', 'rainbow', 'snowman', 'mountain', 'river', 'beach', 'island', 'volcano', 'fire', 'candle', 'heart', 'smile', 'eye', 'nose', 'hand', 'foot',
-  'robot', 'rocket', 'ghost', 'dragon', 'pirate', 'castle', 'bridge', 'tent', 'tractor', 'bicycle', 'elephant', 'giraffe', 'lion', 'monkey', 'panda', 'penguin', 'turtle', 'butterfly', 'spider', 'bee',
-  'cricket bat', 'football', 'trophy', 'medal', 'balloon', 'gift', 'clown', 'teapot', 'fan', 'ladder', 'scissors', 'toothbrush', 'television', 'ice cream', 'watermelon', 'carrot', 'pumpkin', 'cactus', 'palm tree', 'lighthouse',
-];
+// Hard to draw, fun to guess. Every word has a category (shown to the guessers as a clue). About two thirds of the rounds use a HARD word.
+export interface DrawWord { w: string; cat: string; hard: boolean }
+const DRAW_SRC: Record<string, { medium: string; hard: string }> = {
+  Animal: {
+    medium: 'elephant|giraffe|penguin|turtle|butterfly|spider|monkey|owl|parrot|squirrel|crab|camel',
+    hard: 'chameleon|octopus|flamingo|porcupine|hedgehog|kangaroo|peacock|scorpion|seahorse|jellyfish|woodpecker|armadillo|platypus|crocodile|caterpillar|rhinoceros|bat|snail|starfish|vulture',
+  },
+  Object: {
+    medium: 'umbrella|ladder|scissors|toothbrush|teapot|lantern|backpack|keyboard|headphones|wheelchair|helicopter|wallet',
+    hard: 'telescope|parachute|escalator|chandelier|lighthouse|microscope|submarine|hot air balloon|wheelbarrow|typewriter|hourglass|compass|binoculars|vending machine|skateboard|fire extinguisher|stethoscope|trampoline|lawn mower|washing machine|tape measure|cuckoo clock|megaphone|treasure map|bulldozer|satellite dish|snow globe|piggy bank|vacuum cleaner|sewing machine|jigsaw puzzle|drone|mousetrap|remote control',
+  },
+  Place: {
+    medium: 'castle|bridge|farm|airport|hospital|zoo|library',
+    hard: 'pyramid|eiffel tower|great wall|leaning tower|statue of liberty|taj mahal|igloo|windmill|desert island|cricket stadium|clock tower|railway station|construction site|haunted house|space station|ferris wheel|roller coaster|drive in cinema|post office',
+  },
+  Pakistan: {
+    medium: 'rickshaw|kite flying|cricket match|chai stall|mango tree',
+    hard: 'badshahi mosque|faisal mosque|minar e pakistan|truck art|carrom board|load shedding|shalwar kameez|eid shopping|wedding procession|donkey cart|cricket umpire|green passport|karachi beach|dhaba|mehndi design',
+  },
+  Food: {
+    medium: 'spaghetti|sandwich|pancakes|popcorn|watermelon|pineapple|ice cream cone|hot dog|cupcake',
+    hard: 'pomegranate|sushi|biryani|samosa|golgappa|jalebi|chapati|lollipop|noodles|mango shake|birthday cake|barbecue|cotton candy|fruit salad|french fries|pizza slice|kebab|dumplings|avocado',
+  },
+  Action: {
+    medium: 'swimming|dancing|cooking|fishing|painting|climbing',
+    hard: 'sleepwalking|juggling|sneezing|skydiving|brushing teeth|snoring|yawning|babysitting|flying a kite|waiting in line|arm wrestling|tug of war|taking a selfie|jumping rope|surfing|ice skating|weightlifting|cheating in exam|studying all night|missing the bus|shaking hands|blowing bubbles|riding a camel|planting a tree|crossing the road|walking the dog',
+  },
+  Idea: {
+    medium: 'sunrise|shadow|echo|bubble|magic',
+    hard: 'gravity|electricity|nightmare|friendship|jealousy|traffic jam|time travel|earthquake|hibernation|teamwork|pollution|recycling|photosynthesis|inflation|silence|rush hour|world peace|surprise|deadline|attendance|homesick|brainstorm|teenager|bedtime story|good luck|full moon|bad habit|first aid|stage fright',
+  },
+  Job: {
+    medium: 'astronaut|firefighter|farmer|pilot|dentist|chef|teacher',
+    hard: 'detective|magician|scientist|photographer|librarian|lifeguard|plumber|barber|referee|tailor|mechanic|postman|archaeologist|translator|auctioneer|puppeteer|beekeeper|bodyguard|weather reporter|taxi driver',
+  },
+  Nature: {
+    medium: 'volcano|rainbow|desert|waterfall|cactus',
+    hard: 'tornado|northern lights|avalanche|coral reef|sandstorm|lightning|iceberg|quicksand|solar eclipse|shooting star|monsoon|glacier|swamp|thunderstorm|tsunami|sunflower|bonfire|dust devil|foggy morning|snowflake',
+  },
+  Fun: {
+    medium: 'chess|hockey|archery|trophy|scoreboard',
+    hard: 'fencing|polo|snooker|marathon|dumbbells|mountain climbing|horse riding|bowling alley|goalkeeper|opening batsman|hat trick|penalty kick|slam dunk|tightrope|bungee jumping|karaoke|magic trick|fireworks|roller skates|water slide',
+  },
+  Fantasy: {
+    medium: 'dragon|pirate|robot|ghost|mermaid',
+    hard: 'vampire|wizard|unicorn|genie|zombie|werewolf|alien|superhero|haunted castle|pirate ship|magic carpet|treasure chest|monster|fairy tale|time machine|flying saucer|talking parrot|invisible man|sleeping beauty|sea monster',
+  },
+};
+export const DRAW_BANK: DrawWord[] = Object.entries(DRAW_SRC).flatMap(([cat, t]) => [
+  ...t.medium.split('|').map((w) => ({ w, cat, hard: false })),
+  ...t.hard.split('|').map((w) => ({ w, cat, hard: true })),
+]);
+export const DRAW_WORDS: string[] = DRAW_BANK.map((x) => x.w);
+const DRAW_INFO = new Map(DRAW_BANK.map((x) => [x.w, x] as const));
+export const drawWordInfo = (w: string): DrawWord | undefined => DRAW_INFO.get(w);
 
 function pickWord(used: string[], rand: () => number): string {
-  const pool = DRAW_WORDS.filter((w) => !used.includes(w));
-  const list = pool.length ? pool : DRAW_WORDS;
-  return list[Math.floor(rand() * list.length)];
+  const hard = rand() < DRAW.HARD_SHARE;
+  const tier = DRAW_BANK.filter((x) => x.hard === hard && !used.includes(x.w));
+  const any = DRAW_BANK.filter((x) => !used.includes(x.w));
+  const list = tier.length ? tier : any.length ? any : DRAW_BANK;
+  return list[Math.floor(rand() * list.length)].w;
 }
 export const normGuess = (t: string) => t.toLowerCase().replace(/[^a-z]/g, '');
 
 function drawStartRound(s: RoomState, m: DrawState, now: number, rand: () => number): void {
   m.round++;
-  m.drawer = other(m.drawer);
+  m.drawer = nextSeat(s, m.drawer);
   m.word = pickWord(m.used, rand);
   m.used.push(m.word);
   m.stage = 'draw';
@@ -405,13 +589,12 @@ function drawStartRound(s: RoomState, m: DrawState, now: number, rand: () => num
   s.turnNumber++;
 }
 
-function drawReveal(s: RoomState, m: DrawState, solved: boolean, gain: [number, number], now: number): MiniOutcome {
+function drawReveal(s: RoomState, m: DrawState, solved: boolean, gain: number[], by: number | null, now: number): MiniOutcome {
   m.stage = 'reveal';
   m.revealUntil = now + DRAW.REVEAL_MS;
-  m.last = { word: m.word, solved, gain };
-  m.scores[0] += gain[0];
-  m.scores[1] += gain[1];
-  return { changed: true, finished: false, events: [{ kind: 'reveal', solved, word: m.word, gain }] };
+  m.last = { word: m.word, solved, gain, by };
+  gain.forEach((g, i) => { m.scores[i] += g; });
+  return { changed: true, finished: false, events: [{ kind: 'reveal', solved, word: m.word, gain, by }] };
 }
 
 function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
@@ -439,17 +622,17 @@ function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]
         m.strokes.push({ id, c, w, pts: flat });
       }
       m.points += flat.length / 2;
-      return { changed: false, finished: false, events: [], relay: { to: other(seat), payload: { t: 'mgd', ev: 'stroke', id, c, w, pts: flat } } };
+      return { changed: false, finished: false, events: [], relay: { to: everyoneExcept(s, seat), payload: { t: 'mgd', ev: 'stroke', id, c, w, pts: flat } } };
     }
     case 'clear':
       if (!isDrawer) return fail('not_drawer', 'Only the drawer can clear.');
       m.strokes = []; m.points = 0;
-      return { changed: false, finished: false, events: [], relay: { to: other(seat), payload: { t: 'mgd', ev: 'clear' } } };
+      return { changed: false, finished: false, events: [], relay: { to: everyoneExcept(s, seat), payload: { t: 'mgd', ev: 'clear' } } };
     case 'undo': {
       if (!isDrawer) return fail('not_drawer', 'Only the drawer can undo.');
       const gone = m.strokes.pop();
       if (gone) m.points -= gone.pts.length / 2;
-      return { changed: false, finished: false, events: [], relay: { to: other(seat), payload: { t: 'mgd', ev: 'undo' } } };
+      return { changed: false, finished: false, events: [], relay: { to: everyoneExcept(s, seat), payload: { t: 'mgd', ev: 'undo' } } };
     }
     case 'skip':
       if (!isDrawer) return fail('not_drawer', 'Only the drawer can skip the word.');
@@ -460,49 +643,49 @@ function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]
       m.strokes = []; m.points = 0; m.guesses = []; m.hint = noHint();
       return { changed: true, finished: false, events: [{ kind: 'skipped' }] };
     case 'hint_ask': {
-      if (isDrawer) return fail('not_guesser', 'Only the guesser can ask for a hint.');
-      const hint = (m.hint ??= noHint());
-      if (hint.status === 'given') return fail('hint_used', 'You already got the hint for this word.');
-      if (hint.status === 'asked') return fail('hint_pending', 'Already asked. Wait for your friend to answer.');
-      hint.status = 'asked';
+      if (isDrawer) return fail('not_guesser', 'Only a guesser can ask for a hint.');
+      const hint = m.hint;
+      if (hint.status === 'given') return fail('hint_used', 'The hint for this word was already given.');
+      if (hint.status === 'asked') return fail('hint_pending', hint.by === seat ? 'Already asked. Wait for the drawer to answer.' : 'Somebody already asked. Wait for the drawer to answer.');
+      m.hint = { status: 'asked', text: null, pos: null, by: seat };
       return { changed: true, finished: false, events: [{ kind: 'hint_asked', seat }] };
     }
     case 'hint_give': {
       if (!isDrawer) return fail('not_drawer', 'Only the drawer can give a hint.');
-      const hint = (m.hint ??= noHint());
+      const hint = m.hint;
       if (hint.status !== 'asked') return fail('no_request', 'Nobody is asking for a hint right now.');
       if (msg.letter === true) { // reveal one random letter of the word
         const spots = [...m.word].map((ch, i) => (ch === ' ' ? -1 : i)).filter((i) => i >= 0);
-        m.hint = { status: 'given', text: null, pos: spots[Math.floor(rand() * spots.length)] };
+        m.hint = { status: 'given', text: null, pos: spots[Math.floor(rand() * spots.length)], by: hint.by };
       } else {
         if (typeof msg.text !== 'string') return fail('invalid_hint', 'Type a hint or reveal a letter.');
         const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, DRAW.MAX_HINT_LEN);
         if (!normGuess(text)) return fail('invalid_hint', 'Type a hint or reveal a letter.');
         if (normGuess(text).includes(normGuess(m.word))) return fail('hint_leaks', 'The hint cannot contain the word itself!');
-        m.hint = { status: 'given', text, pos: null };
+        m.hint = { status: 'given', text, pos: null, by: hint.by };
       }
       return { changed: true, finished: false, events: [{ kind: 'hint_given', seat }] };
     }
     case 'hint_decline': {
       if (!isDrawer) return fail('not_drawer', 'Only the drawer can answer a hint request.');
-      const hint = (m.hint ??= noHint());
-      if (hint.status !== 'asked') return fail('no_request', 'Nobody is asking for a hint right now.');
-      m.hint = noHint(); // the guesser keeps their hint and may ask again
-      return { changed: true, finished: false, events: [{ kind: 'hint_declined', seat }] };
+      if (m.hint.status !== 'asked') return fail('no_request', 'Nobody is asking for a hint right now.');
+      const asker = m.hint.by;
+      m.hint = noHint(); // the guessers keep their hint and may ask again
+      return { changed: true, finished: false, events: [{ kind: 'hint_declined', seat, to: asker }] };
     }
     case 'guess': {
-      if (isDrawer) return fail('not_guesser', 'You are drawing. Let your friend guess!');
+      if (isDrawer) return fail('not_guesser', 'You are drawing. Let the others guess!');
       if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type a guess.');
       const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, DRAW.MAX_GUESS_LEN);
       if (!normGuess(text)) return fail('invalid_guess', 'Type a guess.');
       s.players[seat].attempts++;
       if (normGuess(text) === normGuess(m.word)) {
         const left = Math.max(0, Math.ceil((m.endAt - now) / 1000));
-        const gain: [number, number] = [0, 0];
-        gain[seat] = 100 + left - (m.hint?.status === 'given' ? DRAW.HINT_PENALTY : 0); // a hinted guess is worth a little less
+        const gain = zeros(s.players.length);
+        gain[seat] = 100 + left - (m.hint.status === 'given' ? DRAW.HINT_PENALTY : 0); // a hinted guess is worth a little less
         gain[m.drawer] = 60 + Math.floor(left / 2);
         s.players[seat].correct++;
-        return drawReveal(s, m, true, gain, now);
+        return drawReveal(s, m, true, gain, seat, now);
       }
       s.players[seat].wrong++;
       m.guesses.push({ seat, text });
@@ -517,13 +700,15 @@ function drawAction(s: RoomState, m: DrawState, seat: number, msg: { [k: string]
 function drawTick(s: RoomState, m: DrawState, now: number, rand: () => number): MiniOutcome {
   if (m.stage === 'draw') {
     if (now < m.endAt) return NOTHING;
-    return drawReveal(s, m, false, [0, 0], now);
+    return drawReveal(s, m, false, zeros(s.players.length), null, now);
   }
   if (now < m.revealUntil) return NOTHING;
-  if (m.round >= DRAW.ROUNDS) {
-    const [a, b] = m.scores;
-    const w = a === b ? null : a > b ? 0 : 1;
-    finishMini(s, w, w === null ? `A tie at ${a} points each!` : `${s.players[w].nickname} wins ${Math.max(a, b)} to ${Math.min(a, b)}!`, now);
+  if (m.round >= drawRounds(s.players.length)) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    const text = w === null ? `A tie at ${sorted[0]} points each!`
+      : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`;
+    finishMini(s, w, text, now);
     return { changed: true, finished: true, events: [] };
   }
   drawStartRound(s, m, now, rand);
@@ -537,11 +722,11 @@ function shuffle<T>(arr: T[], rand: () => number): T[] {
   return a;
 }
 
-// ---------------------------------------------------------------- Tic-Tac-Toe (best of 3)
-// Seat 0 plays X, seat 1 plays O for the whole match; the player who starts a round alternates.
-const TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-export function tttLine(board: number[]): number[] | null {
-  for (const l of TTT_LINES) { const v = board[l[0]]; if (v && v === board[l[1]] && v === board[l[2]]) return l; }
+// ---------------------------------------------------------------- Tic-Tac-Toe
+// 2 players: classic 3x3, best of 3 (X and O). 3 players: 4x4 board, 4 players: 5x5 board, three in a row, one round started by
+// each player, most rounds won wins. Seat 0 plays X, seat 1 O, seat 2 and 3 get the triangle and the square.
+export function tttLine(board: number[], cols = 3, rows = 3, need = 3): number[] | null {
+  for (let i = 0; i < board.length; i++) { const l = lineThrough(board, i, cols, rows, need); if (l) return l; }
   return null;
 }
 
@@ -549,11 +734,11 @@ function tttEndRound(s: RoomState, m: TttState, winner: number | null, now: numb
   if (winner !== null) m.wins[winner]++;
   m.last = { winner };
   events.push({ kind: 'round', winner, reason: 'line', round: m.round });
-  const decided = m.wins[0] >= TTT.FIRST_TO || m.wins[1] >= TTT.FIRST_TO;
-  if (decided || m.round >= TTT.ROUNDS) {
-    const w = m.wins[0] === m.wins[1] ? null : m.wins[0] > m.wins[1] ? 0 : 1;
-    const hi = Math.max(m.wins[0], m.wins[1]), lo = Math.min(m.wins[0], m.wins[1]);
-    finishMini(s, w, w === null ? `Tied ${hi}-${lo}. Nobody could break the deadlock!` : `${s.players[w].nickname} wins ${hi}-${lo}!`, now);
+  const decided = Math.max(...m.wins) >= m.firstTo;
+  if (decided || m.round >= m.rounds) {
+    const w = topSeat(m.wins);
+    const score = sortedDesc(m.wins).join('-');
+    finishMini(s, w, w === null ? `Tied ${score}. Nobody could break the deadlock!` : `${s.players[w].nickname} wins ${score}!`, now);
     return { changed: true, finished: true, events };
   }
   m.stage = 'between';
@@ -567,15 +752,16 @@ function tttAction(s: RoomState, m: TttState, seat: number, msg: { [k: string]: 
   if (m.stage !== 'play') return NOTHING; // a click that crossed the end of the round on the wire
   if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
   const cell = msg.cell;
-  if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell > 8) return fail('invalid_move', 'Pick one of the 9 squares.');
+  const cells = m.cols * m.rows;
+  if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell >= cells) return fail('invalid_move', `Pick one of the ${cells} squares.`);
   if (m.board[cell] !== 0) return fail('cell_taken', 'That square is already taken.');
   m.board[cell] = seat + 1;
   s.players[seat].attempts++;
   const events: MiniEvent[] = [{ kind: 'place', seat, cell }];
-  const line = tttLine(m.board);
+  const line = lineThrough(m.board, cell, m.cols, m.rows, m.need);
   if (line) { m.win = line; return tttEndRound(s, m, seat, now, events); }
   if (m.board.every((v) => v !== 0)) return tttEndRound(s, m, null, now, events);
-  s.turn = other(seat);
+  s.turn = nextSeat(s, seat);
   s.turnNumber++;
   return { changed: true, finished: false, events };
 }
@@ -583,9 +769,9 @@ function tttAction(s: RoomState, m: TttState, seat: number, msg: { [k: string]: 
 function tttTick(s: RoomState, m: TttState, now: number): MiniOutcome {
   if (m.stage !== 'between' || now < m.nextAt) return NOTHING;
   m.round++;
-  m.board = new Array(9).fill(0);
+  m.board = zeros(m.cols * m.rows);
   m.win = null;
-  m.first = other(m.first);
+  m.first = nextSeat(s, m.first);
   m.stage = 'play';
   m.nextAt = 0;
   s.turn = m.first;
@@ -595,8 +781,9 @@ function tttTick(s: RoomState, m: TttState, now: number): MiniOutcome {
 
 // ---------------------------------------------------------------- Minesweeper Duel (student edition)
 // Every box hides a student thing. Some boxes hide a "bomb" (a bad day at uni). You take turns opening boxes; whoever opens
-// a bomb loses. A safe box shows how many bombs hide in the (up to 8) boxes around it. The very first box is always safe,
-// and so are all its neighbours, so the game never ends on move one. Bombs are placed on that first move and never leave the server.
+// a bomb is out. With 2 players that ends the game at once; with 3 or 4 the others carry on and the last one standing wins.
+// A safe box shows how many bombs hide in the (up to 8) boxes around it. The very first box is always safe, and so are all its
+// neighbours, so the game never ends on move one. Bombs are placed on that first move and never leave the server.
 export const MINE_ITEMS: [string, string][] = [
   ['✏️', 'Pencil'], ['🖊️', 'Pen'], ['📒', 'Notes'], ['☕', 'Chai'], ['🥟', 'Samosa'], ['🧮', 'Calculator'], ['🎫', 'Bus Pass'], ['🔋', 'Power Bank'],
   ['🎧', 'Headphones'], ['💻', 'Laptop'], ['🎒', 'Backpack'], ['🪪', 'ID Card'], ['🖍️', 'Highlighter'], ['📏', 'Ruler'], ['✂️', 'Scissors'], ['📎', 'Paper Clip'],
@@ -609,12 +796,12 @@ export const MINE_BOMBS: [string, string][] = [
   ['📵', 'Wi-Fi Down'], ['🪫', 'Dead Battery'], ['🚦', 'Traffic Jam'], ['🧑‍🏫', 'Teacher Checking Bags'], ['🌧️', 'Rain on Exam Day'],
 ];
 
-function mineNeighbors(i: number): number[] {
-  const r = Math.floor(i / MINES.COLS), c = i % MINES.COLS, out: number[] = [];
+function mineNeighbors(i: number, cols: number, rows: number): number[] {
+  const r = Math.floor(i / cols), c = i % cols, out: number[] = [];
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     if (!dr && !dc) continue;
     const rr = r + dr, cc = c + dc;
-    if (rr >= 0 && rr < MINES.ROWS && cc >= 0 && cc < MINES.COLS) out.push(rr * MINES.COLS + cc);
+    if (rr >= 0 && rr < rows && cc >= 0 && cc < cols) out.push(rr * cols + cc);
   }
   return out;
 }
@@ -622,13 +809,13 @@ function mineNeighbors(i: number): number[] {
 function minesAction(s: RoomState, m: MinesState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
   if (msg.a !== 'open') return fail('unknown_action', 'Unknown action.');
   if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
-  const n = MINES.COLS * MINES.ROWS;
+  const n = m.cols * m.rows;
   const cell = msg.cell;
   if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell >= n) return fail('invalid_move', 'Pick one of the boxes.');
   if (m.open[cell]) return fail('already_open', 'That box is already open.');
   if (!m.placed) { // first move: no bomb in this box or next to it
-    const banned = new Set([cell, ...mineNeighbors(cell)]);
-    for (const i of shuffle([...Array(n).keys()].filter((x) => !banned.has(x)), rand).slice(0, MINES.BOMBS)) m.bomb[i] = 1;
+    const banned = new Set([cell, ...mineNeighbors(cell, m.cols, m.rows)]);
+    for (const i of shuffle([...Array(n).keys()].filter((x) => !banned.has(x)), rand).slice(0, m.bombs)) m.bomb[i] = 1;
     m.placed = true;
   }
   m.open[cell] = 1;
@@ -637,25 +824,34 @@ function minesAction(s: RoomState, m: MinesState, seat: number, msg: { [k: strin
   s.players[seat].attempts++;
   if (m.bomb[cell]) {
     m.hit = cell;
+    m.out[seat] = true;
     s.players[seat].wrong++;
     const name = MINE_BOMBS[m.bname[cell]][1];
-    finishMini(s, other(seat), `${s.players[seat].nickname} opened "${name}"! ${s.players[other(seat)].nickname} wins!`, now);
-    return { changed: true, finished: true, events: [{ kind: 'open', seat, cell, bomb: true, name }] };
+    const alive = aliveSeats(s, m.out);
+    const events: MiniEvent[] = [{ kind: 'open', seat, cell, bomb: true, name, out: true }];
+    if (alive.length === 1) {
+      const w = alive[0];
+      finishMini(s, w, s.players.length === 2 ? `${s.players[seat].nickname} opened "${name}"! ${s.players[w].nickname} wins!` : `${s.players[seat].nickname} opened "${name}"! ${s.players[w].nickname} is the last one standing!`, now);
+      return { changed: true, finished: true, events };
+    }
+    s.turn = nextAlive(s, m.out, seat);
+    s.turnNumber++;
+    return { changed: true, finished: false, events };
   }
   s.players[seat].correct++;
   const events: MiniEvent[] = [{ kind: 'open', seat, cell, bomb: false }];
   const safeOpen = m.open.reduce((a, v, i) => a + (v && !m.bomb[i] ? 1 : 0), 0);
-  if (safeOpen >= n - MINES.BOMBS) {
-    finishMini(s, null, 'Every safe box is open and nobody hit a bomb. It is a draw!', now);
+  if (safeOpen >= n - m.bombs) {
+    finishMini(s, null, m.out.some(Boolean) ? 'Every safe box is open. The players still in share the win: a draw!' : 'Every safe box is open and nobody hit a bomb. It is a draw!', now);
     return { changed: true, finished: true, events };
   }
-  s.turn = other(seat);
+  s.turn = nextAlive(s, m.out, seat);
   s.turnNumber++;
   return { changed: true, finished: false, events };
 }
 
 // ---------------------------------------------------------------- Emoji / Icon Quiz (student objects)
-// Both players answer at the same time. The emoji shows right away, a written clue appears after 10 s. First correct answer scores.
+// All players answer at the same time. The emoji shows right away, a written clue appears after 10 s. First correct answer scores.
 export interface QuizQ { e: string; name: string; alt: string[]; clue: string }
 export const QUIZ_QUESTIONS: QuizQ[] = [
   { e: '🧮', name: 'Calculator', alt: [], clue: 'Maths paper ka best friend.' },
@@ -750,9 +946,11 @@ function quizTick(s: RoomState, m: QuizState, now: number): MiniOutcome {
   }
   if (now < m.revealUntil) return NOTHING;
   if (m.round >= QUIZ.ROUNDS) {
-    const [a, b] = m.scores;
-    const w = a === b ? null : a > b ? 0 : 1;
-    finishMini(s, w, w === null ? `A tie at ${a} points each!` : `${s.players[w].nickname} wins ${Math.max(a, b)} to ${Math.min(a, b)}!`, now);
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    const text = w === null ? `A tie at ${sorted[0]} points each!`
+      : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`;
+    finishMini(s, w, text, now);
     return { changed: true, finished: true, events: [] };
   }
   m.round++;
@@ -760,31 +958,278 @@ function quizTick(s: RoomState, m: QuizState, now: number): MiniOutcome {
   return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
 }
 
+// ---------------------------------------------------------------- Memory Match
+// Flip two cards per turn. A match scores a pair and you play again; a miss turns both cards back after a moment and the next player
+// goes. Face-down cards never leave the server: only flipped and matched cards are sent. Most pairs wins.
+export const MEMORY_EMOJI = ['✏️', '📒', '☕', '🥟', '🧮', '🎫', '🔋', '🎧', '💻', '🎒', '🪪', '📏', '✂️', '📎', '📚', '📱', '🔌', '⏰', '🧃', '🍛', '🥪', '🍟', '🍪', '🥤'];
+
+function memoryAction(s: RoomState, m: MemoryState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  if (msg.a !== 'flip') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'pick') return NOTHING; // the two cards of a miss are still showing
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  const cell = msg.cell;
+  if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell >= m.deck.length) return fail('invalid_move', 'Pick one of the cards.');
+  if (m.matched[cell] >= 0 || m.up.includes(cell)) return fail('already_open', 'That card is already face up.');
+  m.up.push(cell);
+  const events: MiniEvent[] = [{ kind: 'flip', seat, cell }];
+  if (m.up.length === 1) return { changed: true, finished: false, events };
+  const [a, b] = m.up;
+  s.players[seat].attempts++;
+  if (m.deck[a] === m.deck[b]) {
+    m.matched[a] = seat; m.matched[b] = seat;
+    m.scores[seat]++;
+    s.players[seat].correct++;
+    m.up = [];
+    m.last = { seat, match: true };
+    events.push({ kind: 'match', seat });
+    if (m.matched.every((x) => x >= 0)) {
+      const w = topSeat(m.scores);
+      const sorted = sortedDesc(m.scores);
+      finishMini(s, w, w === null ? `A tie at ${sorted[0]} pairs each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} pairs!`, now);
+      return { changed: true, finished: true, events };
+    }
+    return { changed: true, finished: false, events }; // a match: same player goes again
+  }
+  s.players[seat].wrong++;
+  m.stage = 'hide';
+  m.hideAt = now + MEMORY.HIDE_MS;
+  m.last = { seat, match: false };
+  events.push({ kind: 'nomatch', seat });
+  return { changed: true, finished: false, events };
+}
+
+function memoryTick(s: RoomState, m: MemoryState, now: number): MiniOutcome {
+  if (m.stage !== 'hide' || now < m.hideAt) return NOTHING;
+  m.up = [];
+  m.stage = 'pick';
+  s.turn = nextSeat(s, s.turn);
+  s.turnNumber++;
+  return { changed: true, finished: false, events: [] };
+}
+
+// ---------------------------------------------------------------- Word Scramble
+// The letters of a word are mixed up. Everybody unscrambles at the same time; the first correct answer scores. Any real English word that
+// uses exactly the same letters counts too (listen/silent). The category is shown at once, the first letter after 12 seconds.
+export interface ScrambleWord { w: string; cat: string }
+const SCRAMBLE_SRC: Record<string, string> = {
+  School: 'student|teacher|chapter|library|notebook|homework|science|history|diploma|lecture|campus|pencil|eraser|project|subject|geometry|algebra|grammar|lesson|result',
+  Food: 'biscuit|chicken|noodles|pancake|popcorn|pumpkin|tomato|cabbage|chocolate|sandwich|mushroom|broccoli|spinach|pudding|banana|orange|yogurt|cucumber|pomegranate|vanilla',
+  Animal: 'giraffe|dolphin|penguin|kangaroo|leopard|monkey|rabbit|spider|turtle|buffalo|peacock|panther|octopus|dragonfly|sparrow|donkey|crocodile|squirrel',
+  Nature: 'thunder|rainbow|volcano|glacier|jungle|desert|forest|meadow|island|sunset|planet|galaxy|tornado|blizzard|canyon|mountain|waterfall',
+  Tech: 'keyboard|computer|battery|charger|monitor|printer|network|internet|website|software|browser|android|camera|speaker|password',
+  Home: 'blanket|curtain|pillow|mirror|kitchen|window|ladder|bucket|lantern|wallet|umbrella|scissors|toaster|bicycle|helmet|cupboard|carpet',
+  Sports: 'cricket|football|tennis|hockey|stadium|trophy|referee|wicket|bowler|batsman|umpire|racket|marathon|champion|goalpost',
+  Travel: 'airport|passport|luggage|station|journey|tourist|highway|harbour|compass|ticket|hotel|holiday|suitcase|airplane|adventure',
+};
+export const SCRAMBLE_WORDS: ScrambleWord[] = Object.entries(SCRAMBLE_SRC).flatMap(([cat, list]) => list.split('|').map((w) => ({ w, cat })));
+const sortLetters = (w: string): string => [...w].sort().join('');
+
+function scrambleLetters(word: string, rand: () => number): string {
+  for (let i = 0; i < 20; i++) { const j = shuffle([...word], rand).join(''); if (j !== word) return j; }
+  return [...word].reverse().join('');
+}
+function scrambleBegin(m: ScrambleState, startAt: number, rand: () => number): void {
+  m.stage = 'ask';
+  m.startAt = startAt;
+  m.hintAt = startAt + SCRAMBLE.HINT_MS;
+  m.endAt = startAt + SCRAMBLE.ROUND_MS;
+  m.revealUntil = 0;
+  m.hintOut = false;
+  m.wrong = [];
+  m.letters = scrambleLetters(SCRAMBLE_WORDS[m.order[m.round - 1]].w, rand);
+}
+const scrambleQ = (m: ScrambleState): ScrambleWord => SCRAMBLE_WORDS[m.order[m.round - 1]];
+/** The right word, or another real English word made of exactly the same letters. */
+export function scrambleIsCorrect(word: string, text: string): boolean {
+  const g = normGuess(text);
+  if (!g || g.length !== word.length) return false;
+  return g === word || (isEnglishWord(g) && sortLetters(g) === sortLetters(word));
+}
+
+function scrambleReveal(m: ScrambleState, winner: number | null, now: number): MiniOutcome {
+  m.stage = 'reveal';
+  m.revealUntil = now + SCRAMBLE.REVEAL_MS;
+  m.last = { word: scrambleQ(m).w, winner };
+  return { changed: true, finished: false, events: [{ kind: 'qresult', winner, name: scrambleQ(m).w }] };
+}
+
+function scrambleAction(s: RoomState, m: ScrambleState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (msg.a !== 'answer') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'ask' || now < m.startAt) return NOTHING;
+  if (now >= m.endAt) return scrambleTick(s, m, now, rand);
+  if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type an answer.');
+  const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, SCRAMBLE.MAX_GUESS_LEN);
+  if (!normGuess(text)) return fail('invalid_guess', 'Type an answer.');
+  s.players[seat].attempts++;
+  if (scrambleIsCorrect(scrambleQ(m).w, text)) {
+    m.scores[seat]++;
+    s.players[seat].correct++;
+    return scrambleReveal(m, seat, now);
+  }
+  s.players[seat].wrong++;
+  m.wrong.push({ seat, text });
+  if (m.wrong.length > SCRAMBLE.KEEP_WRONG) m.wrong.shift();
+  return { changed: true, finished: false, events: [{ kind: 'wrong_answer', seat, text }] };
+}
+
+function scrambleTick(s: RoomState, m: ScrambleState, now: number, rand: () => number): MiniOutcome {
+  if (m.stage === 'ask') {
+    if (now >= m.endAt) return scrambleReveal(m, null, now);
+    if (!m.hintOut && now >= m.hintAt) { m.hintOut = true; return { changed: true, finished: false, events: [{ kind: 'clue' }] }; }
+    return NOTHING;
+  }
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= SCRAMBLE.ROUNDS) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  scrambleBegin(m, now, rand);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
+// ---------------------------------------------------------------- Emoji Charades
+// Like Draw & Guess, but the describer can only use emoji: pick up to 10 from the palette to hint at a secret phrase. Everybody else guesses.
+export const CHARADES_PALETTE = [
+  '😀', '😂', '😭', '😡', '😴', '🤒', '😱', '🥶', '🥵', '🤔', '😍', '🤯', '👶', '👦', '👧', '👨', '👩', '👴', '🧙', '🤴', '👮', '🐶', '🐱', '🐴', '🐘', '🐍', '🐟', '🐦', '🐒', '🐑',
+  '🍎', '🍌', '🍕', '🍔', '🍚', '🍦', '🎂', '☕', '🥤', '🍗', '⚽', '🏏', '🏀', '🎬', '🎵', '🎸', '📚', '✏️', '💻', '📱', '🚗', '🚌', '✈️', '🚀', '🚲', '🏠', '🏫', '🏥', '🏖️', '⛰️',
+  '🌧️', '☀️', '🌙', '⭐', '🔥', '💧', '❄️', '⚡', '💰', '🎁', '🔑', '⏰', '💣', '👑', '❤️', '👍', '🚫', '➕', '➡️', '❓', '🌳', '🌊', '🎈', '🕯️',
+];
+export interface CharadesPhrase { w: string; cat: string }
+const CHARADES_SRC: Record<string, string> = {
+  Event: 'birthday party|eid shopping|wedding|rainy day|movie night|camping trip|sports day|school picnic|exam stress|online class|fire drill|graduation day',
+  Place: 'library|airport|hospital|shopping mall|swimming pool|train station|police station|beach holiday|haunted house|space station|zoo|cricket stadium',
+  Food: 'biryani|pizza|mango shake|cold drink|ice cream|birthday cake|hot tea|french fries|samosa|burger|chocolate|fruit salad',
+  Action: 'sleeping|cooking|haircut|taking a selfie|paying bills|brushing teeth|crossing the road|studying all night|missing the bus|flying a kite|fishing|dancing',
+  Nature: 'thunderstorm|earthquake|snowman|sandstorm|volcano|rainbow|full moon|shooting star|tsunami|sunrise',
+  Thing: 'mobile phone|alarm clock|school bus|load shedding|traffic jam|fire alarm|rocket launch|pirate ship|time machine|treasure map|football match|cricket match',
+  Job: 'doctor|teacher|astronaut|farmer|pilot|firefighter|dentist|chef|police officer|taxi driver',
+  Story: 'superhero|dragon|mermaid|vampire|zombie|genie|alien|robot|wizard|magic carpet',
+};
+export const CHARADES_PHRASES: CharadesPhrase[] = Object.entries(CHARADES_SRC).flatMap(([cat, list]) => list.split('|').map((w) => ({ w, cat })));
+const CHARADES_INFO = new Map(CHARADES_PHRASES.map((x) => [x.w, x] as const));
+
+function pickPhrase(used: string[], rand: () => number): string {
+  const pool = CHARADES_PHRASES.filter((x) => !used.includes(x.w));
+  const list = pool.length ? pool : CHARADES_PHRASES;
+  return list[Math.floor(rand() * list.length)].w;
+}
+
+function charadesReveal(m: CharadesState, solved: boolean, gain: number[], by: number | null, now: number): MiniOutcome {
+  m.stage = 'reveal';
+  m.revealUntil = now + CHARADES.REVEAL_MS;
+  m.last = { word: m.word, solved, gain, by };
+  gain.forEach((g, i) => { m.scores[i] += g; });
+  return { changed: true, finished: false, events: [{ kind: 'reveal', solved, word: m.word, gain, by }] };
+}
+
+function charadesAction(s: RoomState, m: CharadesState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (m.stage !== 'play') return NOTHING;
+  if (now > m.endAt) return charadesTick(s, m, now, rand);
+  const isDescriber = seat === m.describer;
+  switch (msg.a) {
+    case 'add':
+      if (!isDescriber) return fail('not_describer', 'Only the describer can pick emoji.');
+      if (typeof msg.e !== 'string' || !CHARADES_PALETTE.includes(msg.e)) return fail('invalid_emoji', 'Pick an emoji from the palette.');
+      if (m.emojis.length >= CHARADES.MAX_EMOJIS) return fail('too_many', `You can use at most ${CHARADES.MAX_EMOJIS} emoji. Undo one or clear.`);
+      m.emojis.push(msg.e);
+      return { changed: true, finished: false, events: [] };
+    case 'undo':
+      if (!isDescriber) return fail('not_describer', 'Only the describer can undo.');
+      m.emojis.pop();
+      return { changed: true, finished: false, events: [] };
+    case 'clear':
+      if (!isDescriber) return fail('not_describer', 'Only the describer can clear.');
+      m.emojis = [];
+      return { changed: true, finished: false, events: [] };
+    case 'skip':
+      if (!isDescriber) return fail('not_describer', 'Only the describer can skip the phrase.');
+      if (m.skipUsed) return fail('skip_used', 'You can skip only once per round.');
+      m.skipUsed = true;
+      m.word = pickPhrase(m.used, rand);
+      m.used.push(m.word);
+      m.emojis = []; m.guesses = [];
+      return { changed: true, finished: false, events: [{ kind: 'skipped' }] };
+    case 'guess': {
+      if (isDescriber) return fail('not_guesser', 'You are describing. Let the others guess!');
+      if (typeof msg.text !== 'string') return fail('invalid_guess', 'Type a guess.');
+      const text = msg.text.replace(/\s+/g, ' ').trim().slice(0, CHARADES.MAX_GUESS_LEN);
+      if (!normGuess(text)) return fail('invalid_guess', 'Type a guess.');
+      s.players[seat].attempts++;
+      if (normGuess(text) === normGuess(m.word)) {
+        const left = Math.max(0, Math.ceil((m.endAt - now) / 1000));
+        const gain = zeros(s.players.length);
+        gain[seat] = 100 + left;
+        gain[m.describer] = 60 + Math.floor(left / 2);
+        s.players[seat].correct++;
+        return charadesReveal(m, true, gain, seat, now);
+      }
+      s.players[seat].wrong++;
+      m.guesses.push({ seat, text });
+      if (m.guesses.length > CHARADES.KEEP_GUESSES) m.guesses.shift();
+      return { changed: true, finished: false, events: [{ kind: 'wrong_guess', seat, text }] };
+    }
+    default:
+      return fail('unknown_action', 'Unknown action.');
+  }
+}
+
+function charadesTick(s: RoomState, m: CharadesState, now: number, rand: () => number): MiniOutcome {
+  if (m.stage === 'play') {
+    if (now < m.endAt) return NOTHING;
+    return charadesReveal(m, false, zeros(s.players.length), null, now);
+  }
+  if (now < m.revealUntil) return NOTHING;
+  if (m.round >= charadesRounds(s.players.length)) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  m.describer = nextSeat(s, m.describer);
+  m.word = pickPhrase(m.used, rand);
+  m.used.push(m.word);
+  m.stage = 'play';
+  m.endAt = now + CHARADES.ROUND_MS;
+  m.emojis = []; m.guesses = []; m.skipUsed = false;
+  s.turn = m.describer;
+  s.turnNumber++;
+  return { changed: true, finished: false, events: [{ kind: 'round_start', drawer: m.describer }] };
+}
+
 // ---------------------------------------------------------------- personalised view (never leaks the secret word)
 export function miniView(s: RoomState, seat: number, now: number) {
   const m = s.mg;
   if (!m) return null;
+  upgradeLegacy(s);
   const base = { kind: m.kind, summary: m.summary };
   switch (m.kind) {
     case 'connect4':
-      return { ...base, board: m.board, last: m.last, win: m.win, moves: m.moves, cols: C4.COLS, rows: C4.ROWS };
-    case 'chain':
-      return { ...base, words: m.words.slice(-12), count: m.words.length, counts: [s.players[0].attempts, s.players[1].attempts], need: m.need, deadline: s.phase === 'playing' ? m.deadline : null, limitMs: chainLimitMs(s.players[0].attempts + s.players[1].attempts),
-        hintsLeft: CHAIN.HINTS_PER_GAME - (m.hintsUsed?.[seat] ?? 0), hint: m.hint && m.hint.seat === seat && m.hint.need === m.need ? m.hint.text : null }; // the opponent never sees your hint
-    case 'tug':
-      return { ...base, round: m.round, rounds: TUG.MAX_ROUNDS, firstTo: TUG.FIRST_TO, wins: m.wins, pos: m.pos, winPos: TUG.WIN_POS, taps: m.taps, total: m.total, startAt: m.startAt, endAt: m.endAt, last: m.lastRound, roundMs: TUG.ROUND_MS, serverNow: now };
+      return { ...base, board: m.board, last: m.last, win: m.win, moves: m.moves, cols: m.cols, rows: m.rows };
+    case 'chain': {
+      const total = s.players.reduce((a, p) => a + p.attempts, 0);
+      return { ...base, words: m.words.slice(-12), count: m.words.length, counts: s.players.map((p) => p.attempts), out: m.out, need: m.need, deadline: s.phase === 'playing' ? m.deadline : null, limitMs: chainLimitMs(total),
+        hintsLeft: CHAIN.HINTS_PER_GAME - (m.hintsUsed?.[seat] ?? 0), hint: m.hint && m.hint.seat === seat && m.hint.need === m.need ? m.hint.text : null }; // the others never see your hint
+    }
+    case 'tug': {
+      const lead = s.players.map((_, i) => tugLead(m, i));
+      return { ...base, round: m.round, rounds: TUG.MAX_ROUNDS, firstTo: TUG.FIRST_TO, wins: m.wins, pos: m.pos, lead, winPos: TUG.WIN_POS, taps: m.taps, total: m.total, startAt: m.startAt, endAt: m.endAt, last: m.lastRound, roundMs: TUG.ROUND_MS, serverNow: now };
+    }
     case 'ttt':
-      return { ...base, board: m.board, round: m.round, rounds: TTT.ROUNDS, firstTo: TTT.FIRST_TO, wins: m.wins, first: m.first, stage: m.stage, win: m.win, last: m.last };
+      return { ...base, board: m.board, cols: m.cols, rows: m.rows, need: m.need, round: m.round, rounds: m.rounds, firstTo: m.firstTo, wins: m.wins, first: m.first, stage: m.stage, win: m.win, last: m.last };
     case 'mines': {
       const done = s.phase === 'finished';
-      const near = (i: number) => (m.placed ? mineNeighbors(i).reduce((a, j) => a + m.bomb[j], 0) : 0);
+      const near = (i: number) => (m.placed ? mineNeighbors(i, m.cols, m.rows).reduce((a, j) => a + m.bomb[j], 0) : 0);
       const cells = m.open.map((o, i) => {
         if (!o) return done && m.bomb[i] ? { b: 1, e: MINE_BOMBS[m.bname[i]][0], t: MINE_BOMBS[m.bname[i]][1], shown: 1 } : null; // bombs stay secret until the game is over
         if (m.bomb[i]) return { b: 1, e: MINE_BOMBS[m.bname[i]][0], t: MINE_BOMBS[m.bname[i]][1], by: m.by[i] };
         return { e: MINE_ITEMS[m.item[i]][0], t: MINE_ITEMS[m.item[i]][1], n: near(i), by: m.by[i] };
       });
       const safeOpen = m.open.reduce((a, v, i) => a + (v && !m.bomb[i] ? 1 : 0), 0);
-      return { ...base, cols: MINES.COLS, rows: MINES.ROWS, cells, bombs: MINES.BOMBS, hit: m.hit, last: m.last, opened: safeOpen, safe: MINES.COLS * MINES.ROWS - MINES.BOMBS };
+      return { ...base, cols: m.cols, rows: m.rows, cells, bombs: m.bombs, out: m.out, hit: m.hit, last: m.last, opened: safeOpen, safe: m.cols * m.rows - m.bombs };
     }
     case 'quiz': {
       const q = quizQ(m);
@@ -795,13 +1240,36 @@ export function miniView(s: RoomState, seat: number, now: number) {
         shape: q.name.replace(/[A-Za-z]/g, '_'), answer: reveal ? q.name : null, wrong: m.wrong, last: m.last, serverNow: now,
       };
     }
+    case 'memory': {
+      const cells = m.deck.map((e, i) => (m.matched[i] >= 0 ? { e: MEMORY_EMOJI[e], by: m.matched[i] } : m.up.includes(i) ? { e: MEMORY_EMOJI[e], up: 1 } : null)); // face-down cards stay secret
+      return { ...base, cols: m.cols, rows: m.rows, cells, scores: m.scores, stage: m.stage, last: m.last, pairs: m.deck.length / 2, found: m.matched.filter((x) => x >= 0).length / 2 };
+    }
+    case 'scramble': {
+      const q = scrambleQ(m);
+      const reveal = m.stage === 'reveal' || s.phase === 'finished';
+      return {
+        ...base, round: m.round, rounds: SCRAMBLE.ROUNDS, scores: m.scores, stage: m.stage, startAt: m.startAt, hintAt: m.hintAt, endAt: m.endAt, revealUntil: m.revealUntil, roundMs: SCRAMBLE.ROUND_MS,
+        letters: m.letters.toUpperCase(), length: q.w.length, category: q.cat, hint: m.hintOut || reveal ? q.w[0].toUpperCase() : null,
+        answer: reveal ? q.w : null, wrong: m.wrong, last: m.last, serverNow: now,
+      };
+    }
+    case 'charades': {
+      const reveal = m.stage === 'reveal' || s.phase === 'finished';
+      const showWord = seat === m.describer || reveal;
+      return {
+        ...base, round: m.round, rounds: charadesRounds(s.players.length), scores: m.scores, describer: m.describer, stage: m.stage,
+        word: showWord ? m.word : null, length: m.word.replace(/ /g, '').length, shape: m.word.replace(/[a-z]/g, '_'), category: CHARADES_INFO.get(m.word)?.cat ?? null,
+        emojis: m.emojis, maxEmojis: CHARADES.MAX_EMOJIS, palette: seat === m.describer ? CHARADES_PALETTE : null,
+        endAt: m.endAt, revealUntil: m.revealUntil, roundMs: CHARADES.ROUND_MS, guesses: m.guesses, skipUsed: m.skipUsed, last: m.last,
+      };
+    }
     case 'draw': {
       const reveal = m.stage === 'reveal' || s.phase === 'finished';
       const showWord = seat === m.drawer || reveal;
       return {
-        ...base, round: m.round, rounds: DRAW.ROUNDS, scores: m.scores, drawer: m.drawer, stage: m.stage,
+        ...base, round: m.round, rounds: drawRounds(s.players.length), scores: m.scores, drawer: m.drawer, stage: m.stage,
         word: showWord ? m.word : null, length: m.word.replace(/ /g, '').length, shape: [...m.word].map((ch, i) => (ch === ' ' ? ' ' : i === m.hint?.pos ? ch : '_')).join(''),
-        hint: m.hint ?? noHint(), hintPenalty: DRAW.HINT_PENALTY,
+        hint: m.hint ?? noHint(), hintPenalty: DRAW.HINT_PENALTY, category: drawWordInfo(m.word)?.cat ?? null, hard: !!drawWordInfo(m.word)?.hard,
         endAt: m.endAt, revealUntil: m.revealUntil, roundMs: DRAW.ROUND_MS, strokes: m.strokes, guesses: m.guesses, skipUsed: m.skipUsed, last: m.last,
       };
     }

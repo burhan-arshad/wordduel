@@ -2,17 +2,21 @@ import { matchDurationSeconds, type RoomState } from '../game/engine';
 
 /** Insert the row for a rematch (new match id in the same room). */
 export async function insertRematch(db: D1Database, s: RoomState, now: number): Promise<void> {
+  const [p1, p2, p3, p4] = s.players;
   await db
     .prepare(
-      `INSERT INTO game_matches (id, room_code, player1_id, player2_id, player1_nickname, player2_nickname, status, created_at, game)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7, ?8)`,
+      `INSERT INTO game_matches (id, room_code, player1_id, player2_id, player1_nickname, player2_nickname, player3_nickname, player4_nickname, player_count, status, created_at, game)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'waiting', ?10, ?11)`,
     )
-    .bind(s.matchId, s.code, s.players[0].id, s.players[1].id, s.players[0].nickname, s.players[1].nickname, now, s.game)
+    .bind(s.matchId, s.code, p1.id, p2?.id ?? null, p1.nickname, p2?.nickname ?? null, p3?.nickname ?? null, p4?.nickname ?? null, s.players.length, now, s.game)
     .run();
 }
 
-export async function setMatchPlayer2(db: D1Database, matchId: string, id: string, nickname: string): Promise<void> {
-  await db.prepare('UPDATE game_matches SET player2_id = ?1, player2_nickname = ?2 WHERE id = ?3 AND player2_id IS NULL').bind(id, nickname, matchId).run();
+/** A player took a seat in the room (seat 1 = second player ... seat 3 = fourth player). Seat 0 is stored when the room is created. */
+export async function addMatchPlayer(db: D1Database, matchId: string, seat: number, id: string, nickname: string, count: number): Promise<void> {
+  if (seat === 1) await db.prepare('UPDATE game_matches SET player2_id = ?1, player2_nickname = ?2, player_count = ?3 WHERE id = ?4 AND player2_id IS NULL').bind(id, nickname, count, matchId).run();
+  else if (seat === 2) await db.prepare('UPDATE game_matches SET player3_nickname = ?1, player_count = ?2 WHERE id = ?3 AND player3_nickname IS NULL').bind(nickname, count, matchId).run();
+  else if (seat === 3) await db.prepare('UPDATE game_matches SET player4_nickname = ?1, player_count = ?2 WHERE id = ?3 AND player4_nickname IS NULL').bind(nickname, count, matchId).run();
 }
 
 export async function markMatchStarted(db: D1Database, s: RoomState): Promise<void> {
@@ -25,18 +29,20 @@ export async function markMatchStarted(db: D1Database, s: RoomState): Promise<vo
  */
 export async function persistMatch(db: D1Database, s: RoomState, status: 'completed' | 'abandoned', now: number): Promise<void> {
   const stmts: D1PreparedStatement[] = [];
-  const [p1, p2] = s.players;
+  const p2 = s.players[1];
   const completed = status === 'completed' && s.winner !== null;
   const winner = completed ? s.players[s.winner!] : null;
-  const loser = completed ? s.players[1 - s.winner!] : null;
+  // with 2 players there is exactly one loser; with 3 or 4 there are several, so no single loser is stored
+  const loser = completed && s.players.length === 2 ? s.players[1 - s.winner!] : null;
   stmts.push(
     db
       .prepare(
         `UPDATE game_matches SET status = ?1, winner_id = ?2, loser_id = ?3, started_at = ?4, ended_at = ?5, duration_seconds = ?6,
-                player2_id = COALESCE(player2_id, ?7), player2_nickname = COALESCE(player2_nickname, ?8)
+                player2_id = COALESCE(player2_id, ?7), player2_nickname = COALESCE(player2_nickname, ?8),
+                player3_nickname = COALESCE(player3_nickname, ?10), player4_nickname = COALESCE(player4_nickname, ?11), player_count = ?12
           WHERE id = ?9`,
       )
-      .bind(status, winner?.id ?? null, loser?.id ?? null, s.startedAt, s.endedAt ?? now, matchDurationSeconds(s), p2?.id ?? null, p2?.nickname ?? null, s.matchId),
+      .bind(status, winner?.id ?? null, loser?.id ?? null, s.startedAt, s.endedAt ?? now, matchDurationSeconds(s), p2?.id ?? null, p2?.nickname ?? null, s.matchId, s.players[2]?.nickname ?? null, s.players[3]?.nickname ?? null, s.players.length),
   );
   if (status === 'completed' || s.startedAt !== null) {
     s.players.forEach((p, seat) => {
@@ -66,7 +72,7 @@ export async function persistMatch(db: D1Database, s: RoomState, status: 'comple
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
            ON CONFLICT(id) DO UPDATE SET payload = ?6, status = ?7, responded_at = ?9`,
         )
-        .bind(r.id, s.matchId, s.players[r.requester].id, s.players[1 - r.requester].id, r.type, r.payload, r.status, r.createdAt, r.respondedAt, r.expiresAt),
+        .bind(r.id, s.matchId, s.players[r.requester].id, s.players[(r.requester + 1) % s.players.length].id, r.type, r.payload, r.status, r.createdAt, r.respondedAt, r.expiresAt),
     );
   }
   stmts.push(db.prepare("UPDATE rooms SET status = ?1, updated_at = ?2 WHERE code = ?3").bind(status === 'completed' ? 'finished' : 'closed', now, s.code));

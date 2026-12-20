@@ -24,7 +24,7 @@ window.__wd = S; // handy for debugging; contains no secrets beyond what the UI 
 const app = document.getElementById('app');
 const $ = (id) => document.getElementById(id);
 const G = createGames({ S, show, send, toast, sfx, avatar, fmtTime, leaveRoom, feedbackCard });
-const GAME_ORDER = ['wordduel', 'connect4', 'draw', 'tug', 'chain', 'mines', 'tictactoe', 'quiz'];
+const GAME_ORDER = ['wordduel', 'draw', 'charades', 'connect4', 'memory', 'scramble', 'chain', 'quiz', 'mines', 'tictactoe', 'tug'];
 
 // ---------------------------------------------------------------- api helpers
 async function api(path, body) {
@@ -78,7 +78,7 @@ function screenHome() {
     ? h('button', { class: 'btn good block', onclick: () => resume() }, icon('log-in'), `Rejoin room ${S.code}`)
     : null;
   const el = h('div', {},
-    logo('Pick a game, send the link to a friend and play.'),
+    logo('Pick a game, send the link to your friends and play. 2, 3 or 4 players.'),
     maint ? h('div', { class: 'note' }, 'Games are in maintenance mode. New rooms are paused for a moment.') : null,
     h('div', { class: 'stack' },
       rejoin,
@@ -92,9 +92,9 @@ function screenHome() {
     h('div', { class: 'card howto' },
       h('h2', {}, 'How it works'),
       h('ol', { class: 'steps' },
-        h('li', {}, 'Pick a game and create a room.'),
-        h('li', {}, 'Send the invite link to a friend.'),
-        h('li', {}, 'Both press Ready and play.'),
+        h('li', {}, 'Pick a game and create a room for 2, 3 or 4 players.'),
+        h('li', {}, 'Send the invite link to your friends.'),
+        h('li', {}, 'Everybody presses Ready and you play.'),
         h('li', {}, 'Chat and listen to music together while you play.'))),
     h('button', { class: 'devcard', onclick: () => screenCredits() },
       h('span', { class: 'devic' }, icon('heart')),
@@ -110,12 +110,17 @@ function backBar(title, onBack) {
     h('h2', {}, title));
 }
 
-function identityForm({ title, submitLabel, withCode, withCustomCode, prefillCode, onSubmit }) {
+function identityForm({ title, submitLabel, withCode, withCustomCode, withPlayers, prefillCode, onSubmit }) {
   const cfg = S.cfg;
   let chosen = ls.get('wd_avatar') || 'fox';
   const nick = h('input', { type: 'text', id: 'nick', autocomplete: 'nickname', maxlength: cfg.nicknameMaxLength, placeholder: 'Your nickname', value: ls.get('wd_nick') || '' });
   const code = withCode ? h('input', { type: 'text', id: 'code', class: 'code', maxlength: 10, placeholder: 'ABC234', autocapitalize: 'characters', autocomplete: 'off', value: prefillCode || '' }) : null;
   const custom = withCustomCode ? h('input', { type: 'text', id: 'customcode', class: 'code', maxlength: 10, placeholder: 'Optional, e.g. FRIENDS', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' }) : null;
+  let size = [2, 3, 4].includes(Number(ls.get('wd_players'))) ? Number(ls.get('wd_players')) : 2;
+  const sizeBtns = [2, 3, 4].map((n) => h('button', { type: 'button', class: 'sizechoice', 'data-n': String(n), 'aria-pressed': String(n === size), onclick: () => { size = n; ls.set('wd_players', String(n)); paintSize(); } }, h('b', {}, String(n)), h('span', {}, 'players')));
+  const paintSize = () => sizeBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.n) === size)));
+  const sizeField = withPlayers ? h('div', { class: 'field' }, 'How many players?', h('div', { class: 'sizepick', role: 'group', 'aria-label': 'Number of players' }, ...sizeBtns),
+    h('span', { class: 'sub' }, 'The match starts when everybody has joined and pressed Ready.')) : null;
   const err = h('div', { class: 'error', role: 'alert' });
   const grid = h('div', { class: 'avatars', role: 'group', 'aria-label': 'Choose an avatar' });
   const paint = () => [...grid.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.a === chosen)));
@@ -126,11 +131,12 @@ function identityForm({ title, submitLabel, withCode, withCustomCode, prefillCod
     e.preventDefault();
     err.textContent = '';
     btn.disabled = true;
-    const r = await onSubmit({ nickname: nick.value, avatar: chosen, code: code?.value, customCode: custom?.value });
+    const r = await onSubmit({ nickname: nick.value, avatar: chosen, code: code?.value, customCode: custom?.value, maxPlayers: size });
     if (r && !r.ok) { err.textContent = r.message || 'Something went wrong.'; btn.disabled = false; }
   } },
     withCode ? h('label', { class: 'field' }, 'Room code', code) : null,
     withCustomCode ? h('label', { class: 'field' }, 'Room code (optional)', custom, h('span', { class: 'sub' }, 'Pick your own 4-10 letters or numbers, or leave empty for a random code. Anyone who knows the code can join, so avoid easy guesses.')) : null,
+    sizeField,
     h('label', { class: 'field' }, 'Nickname', nick),
     h('div', { class: 'field' }, 'Avatar', grid),
     err, btn,
@@ -145,9 +151,9 @@ function rulesCard(game) {
 
 function screenCreate(game = 'wordduel') {
   const form = identityForm({
-    title: `${GAME_META[game].name}`, submitLabel: 'Create room', withCustomCode: true,
-    onSubmit: async ({ nickname, avatar, customCode }) => {
-      const r = await api('/api/rooms', { nickname, avatar, token: S.token, customCode: (customCode || '').trim(), game });
+    title: `${GAME_META[game].name}`, submitLabel: 'Create room', withCustomCode: true, withPlayers: true,
+    onSubmit: async ({ nickname, avatar, customCode, maxPlayers }) => {
+      const r = await api('/api/rooms', { nickname, avatar, token: S.token, customCode: (customCode || '').trim(), game, maxPlayers });
       if (!r.ok) return r;
       rememberIdentity(r, nickname, avatar);
       enterRoom(r.code);
@@ -209,7 +215,7 @@ function screenAbout() {
   show('about', h('div', { class: 'stack' }, backBar('About'),
     h('div', { class: 'card stack' },
       h('h2', {}, 'WordDuel'),
-      h('p', { class: 'sub' }, 'Free real-time games for two: WordDuel, Connect Four, Draw & Guess, Tug of War, Word Chain, Minesweeper Duel, Tic-Tac-Toe and Emoji Quiz. Chat and listen to the same music while you play.'),
+      h('p', { class: 'sub' }, 'Free real-time games for 2 to 4 players: WordDuel, Connect Four, Draw & Guess, Tug of War, Word Chain, Minesweeper Duel, Tic-Tac-Toe, Emoji Quiz, Memory Match, Word Scramble and Emoji Charades. Chat and listen to the same music while you play.'),
       h('p', { class: 'sub' }, 'No sign-up - just pick a game and share a room link.')),
     h('button', { class: 'btn block', onclick: () => screenCredits() }, icon('heart'), 'Credits')));
 }
@@ -393,21 +399,24 @@ function onEvent(m) {
     case 'guess': {
       const mine = st && m.seat === st.seat;
       (m.hit ? sfx.correct : sfx.wrong)();
-      const opp = st?.players[1 - st.seat]?.nickname || 'Opponent';
+      const who = st?.players[m.seat]?.nickname || 'Opponent';
+      const aimsAtMe = !!st && st.players[(m.seat + 1) % st.players.length] === st.players[st.seat]; // this guess was against MY word
+      const owner = st?.players[(m.seat + 1) % st.players.length]?.nickname || 'them';
       setMsg(mine
-        ? (m.hit ? `Nice! ${m.letter} appears ${m.count}×` : `No ${m.letter} in their word`)
-        : (m.hit ? `${opp} found a letter in your word` : `${opp} missed with ${m.letter}`), m.hit ? 'good' : 'bad');
+        ? (m.hit ? `Nice! ${m.letter} appears ${m.count}×` : `No ${m.letter} in ${owner}'s word`)
+        : aimsAtMe ? (m.hit ? `${who} found a letter in your word` : `${who} missed with ${m.letter}`)
+          : (m.hit ? `${who} found ${m.letter} in ${owner}'s word` : `${who} missed with ${m.letter} on ${owner}'s word`), m.hit ? 'good' : 'bad');
       if (!m.hit && mine) shake('#theirTiles');
-      if (m.hit && !mine) shake('#myTiles', 'pop');
+      if (m.hit && aimsAtMe) shake('#myTiles', 'pop');
       break;
     }
     case 'hint_incoming': sfx.hint(); break;
-    case 'hint_received': toast('Your opponent received the request.', 'good'); break;
+    case 'hint_received': toast(`${st && st.targetSeat != null ? st.players[st.targetSeat].nickname : 'Your opponent'} received the request.`, 'good'); break;
     case 'hint_delivered':
       sfx.hint();
-      toast(m.type === 'synonym' ? `Your opponent's hint: ${String(m.hint).toUpperCase()}` : `Hint: the letter ${m.hint} appears ${m.count}×`, 'good', 5000);
+      toast(m.type === 'synonym' ? `${st && st.targetSeat != null ? st.players[st.targetSeat].nickname : 'Your opponent'}'s hint: ${String(m.hint).toUpperCase()}` : `Hint: the letter ${m.hint} appears ${m.count}×`, 'good', 5000);
       break;
-    case 'hint_declined': toast('Your opponent declined the hint request.', 'warn'); break;
+    case 'hint_declined': toast(`${st && st.targetSeat != null ? st.players[st.targetSeat].nickname : 'Your opponent'} declined the hint request.`, 'warn'); break;
     case 'hint_expired': if (!m.incoming) toast('Your hint request expired. You can ask again.', 'warn'); break;
     case 'hint_cancelled': break;
     case 'finished': (st && m.winner === st.seat ? sfx.win : sfx.lose)(); break;
@@ -457,14 +466,18 @@ function screenLobby() {
   show('lobby', el, (st) => {
     codeEl.textContent = st.code;
     invite.value = `${location.origin}/?room=${st.code}`;
-    playersEl.replaceChildren(playerCard(st.players[0], 'Player 1'), playerCard(st.players[1], 'Waiting for player 2'));
+    playersEl.className = `players n${st.maxPlayers}`;
+    playersEl.replaceChildren(...Array.from({ length: st.maxPlayers }, (_, i) => playerCard(st.players[i], i === 0 ? 'Player 1' : `Waiting for player ${i + 1}`)));
     const me = st.players[st.seat];
-    const both = st.players.length === 2;
-    readyBtn.disabled = !both;
+    const full = st.players.length === st.maxPlayers;
+    readyBtn.disabled = !full;
     readyBtn.replaceChildren(icon('check'), me.ready ? 'Not ready' : 'I’m ready!');
     const n = st.players.filter((p) => p.ready).length;
-    status.textContent = both ? `The match starts when both players are ready (${n}/2).` : 'Send the invite link or room code to your friend…';
-    status.className = `center sub ${both ? '' : 'pulse'}`;
+    const missing = st.maxPlayers - st.players.length;
+    status.textContent = full
+      ? `The match starts when ${st.maxPlayers === 2 ? 'both players are' : `all ${st.maxPlayers} players are`} ready (${n}/${st.maxPlayers}).`
+      : `Waiting for ${missing} more player${missing > 1 ? 's' : ''}. Send the invite link or room code to your ${missing > 1 ? 'friends' : 'friend'}…`;
+    status.className = `center sub ${full ? '' : 'pulse'}`;
   });
 }
 
@@ -479,11 +492,12 @@ function screenWords() {
   const err = h('div', { class: 'error', role: 'alert' });
   const btn = h('button', { class: 'btn primary block' }, icon('check'), 'Lock in word');
   const info = h('div', { class: 'sub center' });
-  const oppStatus = h('div', { class: 'center', style: 'font-weight:800' });
+  const oppStatus = h('div', { class: 'stack', style: 'font-weight:800;gap:6px' });
+  const guessedBy = h('div', { class: 'sub' });
   const set = h('div', { class: 'card center', hidden: true });
   const form = h('div', { class: 'card stack' },
     h('h2', {}, 'Choose your secret word'),
-    h('div', { class: 'sub' }, 'Letters A-Z only. Pick something your friend can crack. They will see how many letters it has, never the word itself.'),
+    guessedBy, h('div', { class: 'sub' }, 'Letters A-Z only. Pick something that can be cracked. They will see how many letters it has, never the word itself.'),
     input, info, err, btn);
   function validate() {
     const c = S.st.settings;
@@ -500,8 +514,9 @@ function screenWords() {
     h('div', { class: 'topbar' }, h('button', { class: 'btn ghost icon', 'aria-label': 'Leave room', onclick: () => leaveRoom() }, icon('home')), h('h2', {}, 'Secret words')),
     form, set, oppStatus);
   show('words', el, (st) => {
-    const opp = st.players[1 - st.seat];
     const mine = st.myWord;
+    const attacker = st.players[st.attackerSeat], target = st.players[st.targetSeat];
+    guessedBy.textContent = st.players.length === 2 ? `${attacker.nickname} will try to guess your word, and you will guess theirs.` : `${attacker.nickname} will try to guess your word. You will guess ${target.nickname}'s word.`;
     input.maxLength = st.settings.maxWordLength;
     if (editing && mine && mine === lastSent) editing = false; // server accepted the new word
     const showSet = !!mine && !editing;
@@ -511,11 +526,11 @@ function screenWords() {
       set.replaceChildren(
         h('div', { class: 'sub' }, 'Your secret word is locked in'),
         h('div', { style: 'font-size:30px;font-weight:900;letter-spacing:6px;margin:8px 0' }, mine),
-        h('div', { class: 'sub', style: 'margin-bottom:10px' }, 'You can still change it until your opponent locks in theirs.'),
+        h('div', { class: 'sub', style: 'margin-bottom:10px' }, st.players.length === 2 ? 'You can still change it until your opponent locks in theirs.' : 'You can still change it until everybody has locked in.'),
         h('button', { class: 'btn small', onclick: () => { editing = true; lastSent = null; input.value = mine; set.hidden = true; form.hidden = false; validate(); input.focus(); } }, 'Change word'));
     } else if (!editing || document.activeElement !== input) validate();
-    oppStatus.textContent = opp?.wordSubmitted ? `${opp.nickname} has chosen a word (${st.target?.length} letters).` : `${opp?.nickname || 'Your friend'} is choosing\u2026`;
-    oppStatus.className = `center ${opp?.wordSubmitted ? 'ok' : 'sub pulse'}`;
+    oppStatus.replaceChildren(...st.players.filter((_, i) => i !== st.seat).map((p) =>
+      h('div', { class: `center ${p.wordSubmitted ? 'ok' : 'sub pulse'}` }, p.wordSubmitted ? `${p.nickname} has chosen a word.` : `${p.nickname} is choosing\u2026`)));
   });
 }
 
@@ -554,6 +569,7 @@ function screenGame() {
       }))));
   };
   const hudMe = h('div', { class: 'hp me' }), hudOpp = h('div', { class: 'hp opp' });
+  const ringEl = h('div', { class: 'ring', hidden: true, 'aria-label': 'Who is guessing whose word' });
   const turnbar = h('div', { class: 'turnbar' });
   const theirTiles = h('div', { class: 'tiles', id: 'theirTiles' });
   const myTiles = h('div', { class: 'tiles small', id: 'myTiles' });
@@ -562,13 +578,15 @@ function screenGame() {
   const msg = h('div', { class: 'msgline', id: 'gameMsg', 'aria-live': 'polite' });
   const synBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'synonym' }) });
   const letBtn = h('button', { class: 'btn', onclick: () => send({ t: 'hint_request', type: 'letter' }) });
-  const mini = h('div', { class: 'mini' }, h('div', { class: 'lbl' }, 'Your word (your opponent is guessing it)'), myTiles);
+  const miniLbl = h('div', { class: 'lbl' }, 'Your word (your opponent is guessing it)');
+  const mini = h('div', { class: 'mini' }, miniLbl, myTiles);
+  const legendTxt = h('span', {}, h('i', { style: 'background:var(--pink)' }), 'opponent tried this letter on your word');
   const el = h('div', { class: 'stack game' },
     h('div', { class: 'hud' }, hudMe, h('div', { class: 'vs' }, 'VS'), hudOpp),
-    turnbar,
+    ringEl, turnbar,
     h('div', { class: 'card board' }, theirLbl, theirTiles, hints, mini),
     msg, kb,
-    h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--pink)' }), 'opponent tried this letter on your word')),
+    h('div', { class: 'legend' }, legendTxt),
     h('div', { class: 'tools' }, synBtn, letBtn));
 
   const hud = (el, p, stats, mine) => {
@@ -580,15 +598,31 @@ function screenGame() {
 
   show('game', el, (st) => {
     if (layout !== st.settings.keyboardLayout) buildKb(st.settings.keyboardLayout);
-    const me = st.seat, opp = 1 - me;
+    const me = st.seat, opp = st.targetSeat, att = st.attackerSeat;
+    const n = st.players.length;
     const myTurn = st.turn === me;
     hud(hudMe, st.players[me], st.stats[me], true);
     hud(hudOpp, st.players[opp], st.stats[opp], false);
     hudMe.classList.toggle('turn', myTurn);
-    hudOpp.classList.toggle('turn', !myTurn);
+    hudOpp.classList.toggle('turn', st.turn === opp);
+    // with 3 or 4 players the words form a circle: show who is guessing whose word and how far each one is
+    ringEl.hidden = n <= 2 || !st.ring;
+    if (!ringEl.hidden) {
+      ringEl.replaceChildren(...st.ring.map((r) => {
+        const aim = st.ring[r.target];
+        return h('div', { class: `ringitem${r.seat === st.turn ? ' turn' : ''}${r.seat === me ? ' me' : ''}` },
+          avatar(st.players[r.seat].avatar, 22),
+          h('span', { class: 'rn' }, r.seat === me ? 'You' : st.players[r.seat].nickname),
+          h('span', { class: 'ra' }, '→'),
+          h('span', { class: 'rn' }, r.target === me ? 'You' : st.players[r.target].nickname),
+          h('span', { class: 'rp' }, aim.length ? `${aim.shown}/${aim.length}` : '…'));
+      }));
+    }
     turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
-    turnbar.textContent = myTurn ? 'Your turn - pick a letter!' : `Waiting for ${st.players[opp].nickname}…`;
+    turnbar.textContent = myTurn ? 'Your turn - pick a letter!' : `Waiting for ${st.players[st.turn].nickname}…`;
     theirLbl.textContent = `${st.players[opp].nickname}'s word (${st.target.length} letters)`;
+    miniLbl.textContent = `Your word (${st.players[att].nickname} is guessing it)`;
+    legendTxt.replaceChildren(h('i', { style: 'background:var(--pink)' }), `${st.players[att].nickname} tried this letter on your word`);
     paintTiles(theirTiles, st.target.pattern);
     paintTiles(myTiles, st.mine.pattern.map((l, i) => (l ? st.myWord[i] : null)), { mine: true });
     // show my own letters faintly so I can see what I'm defending
@@ -606,7 +640,7 @@ function screenGame() {
     }
     // hints received
     hints.replaceChildren(...st.hintHistory.filter((x) => x.requester === me && x.type === 'synonym' && x.status === 'completed')
-      .map((x) => h('div', { class: 'hintline' }, 'Your opponent’s hint: ', h('b', {}, /\s/.test(String(x.payload)) ? String(x.payload) : String(x.payload).toUpperCase()))));
+      .map((x) => h('div', { class: 'hintline' }, `${st.players[opp].nickname}’s hint: `, h('b', {}, /\s/.test(String(x.payload)) ? String(x.payload) : String(x.payload).toUpperCase()))));
     // hint buttons
     const left = st.hintsLeft[me];
     const pend = (type) => st.outgoing.some((o) => o.type === type);
@@ -701,7 +735,7 @@ function incomingPopup(inc) {
     sendBtn.disabled = busy || !letterChoice;
   } else sendBtn.disabled = busy || synInput.value.trim().length < 2;
   const node = h('div', { class: 'popup', role: 'dialog', 'aria-label': 'Hint request' },
-    h('h3', {}, isLetter ? 'Your opponent needs a letter hint!' : 'Your opponent needs a synonym hint!'),
+    h('h3', {}, isLetter ? `${inc.requesterNickname} needs a letter hint!` : `${inc.requesterNickname} needs a synonym hint!`),
     h('div', { class: 'meta' },
       h('span', {}, h('b', {}, inc.requesterNickname), ` · ${isLetter ? 'Letter hint' : 'Synonym hint'}`),
       status, h('span', {}, 'Time left ', timerEl(inc.expiresAt))),
@@ -712,10 +746,11 @@ function incomingPopup(inc) {
   return node;
 }
 
-function outgoingCard(o) {
+function outgoingCard(o, st) {
+  const owner = st && st.targetSeat != null ? st.players[st.targetSeat].nickname : 'your opponent';
   return h('div', { class: 'popup waiting' }, h('div', { class: 'row' },
     h('div', { class: 'grow' }, h('b', {}, o.type === 'synonym' ? 'Synonym hint requested' : 'Letter hint requested'),
-      h('div', { class: 'sub' }, o.status === 'accepted' ? 'Your opponent has it… waiting for their answer' : 'Waiting for your opponent…', ' ', timerEl(o.expiresAt))),
+      h('div', { class: 'sub' }, o.status === 'accepted' ? `${owner} has it… waiting for their answer` : `Waiting for ${owner}…`, ' ', timerEl(o.expiresAt))),
     h('button', { class: 'btn small', onclick: () => send({ t: 'hint_cancel', requestId: o.id }) }, 'Cancel')));
 }
 
@@ -723,12 +758,9 @@ function outgoingCard(o) {
 function screenResult() {
   const el = h('div', { class: 'stack' });
   show('result', el, (st) => {
-    const me = st.seat, r = st.result;
+    const me = st.seat, r = st.result, n = st.players.length;
     const win = r.winner === me;
-    const opp = 1 - me;
-    const maxAtt = Math.max(1, r.players[0].attempts, r.players[1].attempts);
-    const stat = (label, key) => [h('div', { class: 'val' }, String(r.players[me][key])), h('div', { class: 'lab' }, label), h('div', { class: 'val' }, String(r.players[opp][key]))];
-    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#8b6cff', '#22d3ee', '#ff4d8d', '#fbbf24', '#34d399'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` })) ) : null;
+    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#8b6cff', '#22d3ee', '#ff4d8d', '#fbbf24', '#34d399'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
     const wordTiles = (idx) => {
       const c = h('div', { class: 'tiles small' });
       const w = r.words?.[idx] || '';
@@ -736,24 +768,42 @@ function screenResult() {
       for (const ch of w) c.append(h('div', { class: `tile final${r.winner !== idx ? ' win' : ''}` }, ch));
       return c;
     };
-    const me_ = st.players[me], opp_ = st.players[opp];
-    const meWantsAgain = me_.playAgain, oppWantsAgain = opp_?.playAgain;
-    const againBtn = h('button', { class: 'btn primary grow', disabled: meWantsAgain || !opp_?.connected, onclick: () => send({ t: 'play_again' }) }, icon('zap'), meWantsAgain ? `Waiting for ${opp_.nickname}…` : 'Play again');
-    el.replaceChildren(...[
-      h('div', { class: `card winner ${win ? 'win' : 'lose'}` }, confetti,
-        h('div', { class: 'trophy' }, icon(win ? 'trophy' : 'flag')),
-        h('h1', {}, win ? 'You won!' : `${st.players[r.winner].nickname} wins!`),
-        h('div', { class: 'sub' }, `${r.durationSeconds != null ? `Match time ${fmtTime(r.durationSeconds)} · ` : ''}${r.players[r.winner].attempts} winning attempts`)),
-      h('div', { class: 'card stack' },
-        h('div', { class: 'cmp' },
-          h('div', { class: 'head' }, avatar(me_.avatar, 40), h('span', {}, 'You')), h('div', {}), h('div', { class: 'head' }, avatar(opp_.avatar, 40), h('span', {}, opp_.nickname)),
-          ...stat('Attempts', 'attempts'), ...stat('Correct', 'correct'), ...stat('Wrong', 'wrong'),
-          ...stat('Synonym hints', 'synonymHints'), ...stat('Letter hints', 'letterHints'),
-          h('div', { class: 'bar r' }, h('i', { style: `width:${(r.players[me].attempts / maxAtt) * 100}%` })), h('div', { class: 'lab' }, 'attempts'), h('div', { class: 'bar' }, h('i', { style: `width:${(r.players[opp].attempts / maxAtt) * 100}%` })))),
-      h('div', { class: 'card stack' }, h('h2', {}, 'The secret words'),
-        h('div', { class: 'sub center' }, `${me_.nickname} (you)`), wordTiles(me),
-        h('div', { class: 'sub center' }, opp_.nickname), wordTiles(opp)),
-      oppWantsAgain && !meWantsAgain ? h('div', { class: 'note center' }, `${opp_.nickname} wants a rematch!`) : null,
+    const me_ = st.players[me];
+    const others = st.players.filter((_, i) => i !== me);
+    const wantAgain = others.filter((p) => p.playAgain);
+    const waitingFor = st.players.filter((p) => !p.playAgain);
+    const againBtn = h('button', { class: 'btn primary grow', disabled: me_.playAgain || others.some((p) => !p.connected), onclick: () => send({ t: 'play_again' }) }, icon('zap'),
+      me_.playAgain ? `Waiting for ${waitingFor.map((p) => p.nickname).join(', ')}…` : 'Play again');
+    const head = h('div', { class: `card winner ${win ? 'win' : 'lose'}` }, confetti,
+      h('div', { class: 'trophy' }, icon(win ? 'trophy' : 'flag')),
+      h('h1', {}, win ? 'You won!' : `${st.players[r.winner].nickname} wins!`),
+      h('div', { class: 'sub' }, `${r.durationSeconds != null ? `Match time ${fmtTime(r.durationSeconds)} · ` : ''}${r.players[r.winner].attempts} winning attempts`));
+    let body;
+    if (n === 2) {
+      const opp = 1 - me, opp_ = st.players[opp];
+      const maxAtt = Math.max(1, r.players[0].attempts, r.players[1].attempts);
+      const stat = (label, key) => [h('div', { class: 'val' }, String(r.players[me][key])), h('div', { class: 'lab' }, label), h('div', { class: 'val' }, String(r.players[opp][key]))];
+      body = [
+        h('div', { class: 'card stack' },
+          h('div', { class: 'cmp' },
+            h('div', { class: 'head' }, avatar(me_.avatar, 40), h('span', {}, 'You')), h('div', {}), h('div', { class: 'head' }, avatar(opp_.avatar, 40), h('span', {}, opp_.nickname)),
+            ...stat('Attempts', 'attempts'), ...stat('Correct', 'correct'), ...stat('Wrong', 'wrong'),
+            ...stat('Synonym hints', 'synonymHints'), ...stat('Letter hints', 'letterHints'),
+            h('div', { class: 'bar r' }, h('i', { style: `width:${(r.players[me].attempts / maxAtt) * 100}%` })), h('div', { class: 'lab' }, 'attempts'), h('div', { class: 'bar' }, h('i', { style: `width:${(r.players[opp].attempts / maxAtt) * 100}%` })))),
+        h('div', { class: 'card stack' }, h('h2', {}, 'The secret words'),
+          h('div', { class: 'sub center' }, `${me_.nickname} (you)`), wordTiles(me),
+          h('div', { class: 'sub center' }, opp_.nickname), wordTiles(opp)),
+      ];
+    } else { // 3 or 4 players: a card per player with their secret word and numbers, the winner first
+      const order = st.players.map((_, i) => i).sort((a, b) => (b === r.winner) - (a === r.winner) || a - b);
+      body = [h('div', { class: 'card stack' }, h('h2', {}, 'Players and secret words'),
+        ...order.map((i) => h('div', { class: `rescard${i === r.winner ? ' champ' : ''}` },
+          h('div', { class: 'head' }, avatar(st.players[i].avatar, 36), h('b', {}, i === me ? `${st.players[i].nickname} (you)` : st.players[i].nickname), i === r.winner ? h('span', { class: 'chip on' }, 'Winner') : ''),
+          wordTiles(i),
+          h('div', { class: 'sub' }, `Attempts ${r.players[i].attempts} · Correct ${r.players[i].correct} · Wrong ${r.players[i].wrong} · Hints ${r.players[i].synonymHints + r.players[i].letterHints}`))))];
+    }
+    el.replaceChildren(...[head, ...body,
+      wantAgain.length && !me_.playAgain ? h('div', { class: 'note center' }, `${wantAgain.map((p) => p.nickname).join(', ')} ${wantAgain.length === 1 ? 'wants' : 'want'} a rematch!`) : null,
       h('div', { class: 'row' }, againBtn, h('button', { class: 'btn grow', onclick: () => leaveRoom() }, icon('home'), 'Return home')),
       feedbackCard(me_.nickname)].filter(Boolean));
   });
@@ -886,7 +936,7 @@ function chatMsg(m, st) {
 
 function chatBody(st) {
   const input = h('input', { type: 'text', maxlength: 300, placeholder: 'Message…', autocomplete: 'off', 'aria-label': 'Chat history message' });
-  const log = h('div', { class: 'chatlog', 'aria-live': 'polite' }, ...(S.chat.length ? S.chat.map((m) => chatMsg(m, st)) : [h('div', { class: 'sub center', style: 'margin:auto' }, 'Say hi to your opponent')]));
+  const log = h('div', { class: 'chatlog', 'aria-live': 'polite' }, ...(S.chat.length ? S.chat.map((m) => chatMsg(m, st)) : [h('div', { class: 'sub center', style: 'margin:auto' }, 'Say hi!')]));
   const form = h('form', { class: 'chatform', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; if (send({ t: 'chat', text: t })) input.value = ''; } },
     input, h('button', { class: 'btn primary icon', type: 'submit', 'aria-label': 'Send message' }, icon('send')));
   setTimeout(() => input.focus(), 50);
@@ -902,7 +952,7 @@ function hintsBody(st) {
   });
   const left = st.hintsLeft[st.seat];
   return h('div', { class: 'pbody' },
-    h('div', { class: 'note' }, `You have ${left.synonym} synonym hint(s) and ${left.letter} letter hint left. Your opponent chooses every hint by hand.`),
+    h('div', { class: 'note' }, `You have ${left.synonym} synonym hint(s) and ${left.letter} letter hint left. The owner of the word chooses every hint by hand.`),
     h('div', { class: 'hist' }, ...(rows.length ? rows : [h('div', { class: 'sub center' }, 'No hint requests yet.')])));
 }
 

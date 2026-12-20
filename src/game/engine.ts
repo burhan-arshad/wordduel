@@ -1,7 +1,7 @@
 // Pure, platform-independent WordDuel rules. The Durable Object is a thin shell around this module.
 // Everything here is server-authoritative: clients only ever send intents, never results.
 import type { Settings } from './settings';
-import { startMini, miniView, type GameId, type MiniState } from './games';
+import { startMini, miniView, MIN_PLAYERS, MAX_PLAYERS, type GameId, type MiniState } from './games';
 
 export type Phase = 'lobby' | 'words' | 'playing' | 'finished' | 'closed';
 export type HintType = 'synonym' | 'letter';
@@ -69,6 +69,8 @@ export interface RoomState {
   game: GameId;
   /** Live state of the mini games (null for WordDuel). */
   mg: MiniState | null;
+  /** How many players this room plays with (2, 3 or 4). The match starts when the room is full and everybody is ready. Old rooms have no value: treat as 2. */
+  maxPlayers: number;
   matchId: string;
   phase: Phase;
   players: PlayerState[];
@@ -96,6 +98,14 @@ export type Result<T = object> = Ok<T> | Fail;
 const fail = (code: string, message: string): Fail => ({ ok: false, code, message });
 
 export const MAX_CHAT_LEN = 300;
+export { MIN_PLAYERS, MAX_PLAYERS };
+
+/** Seats are the same everywhere; WordDuel with 3 or 4 players is played in a ring: you guess the word of the NEXT seat. With 2 players that is simply your opponent. */
+export const capacity = (s: RoomState): number => s.maxPlayers ?? 2;
+export const clampPlayers = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n >= MIN_PLAYERS && n <= MAX_PLAYERS ? n : MIN_PLAYERS);
+export const targetOf = (s: RoomState, seat: number): number => (seat + 1) % s.players.length;
+export const attackerOf = (s: RoomState, seat: number): number => (seat - 1 + s.players.length) % s.players.length;
+const NUMBER_WORD = ['zero', 'one', 'two', 'three', 'four'];
 export const MAX_CHAT_HISTORY = 200;
 export const MAX_SYNONYM_LEN = 120;
 
@@ -116,7 +126,7 @@ export function seatOf(s: RoomState, guestId: string): number {
 
 /** Letters of `owner`'s word the opponent has uncovered (by guessing or hint). */
 export function revealedSet(s: RoomState, owner: number): Set<string> {
-  const opp = s.players[1 - owner];
+  const opp = s.players[attackerOf(s, owner)]; // the player who is guessing this word
   const out = new Set<string>();
   const word = s.players[owner]?.word;
   if (!word || !opp) return out;
@@ -155,9 +165,9 @@ function touch(s: RoomState, now: number) {
 
 // ---------------------------------------------------------------- room lifecycle
 
-export function createRoom(a: { code: string; matchId: string; creator: Guest; settings: Settings; now: number; game?: GameId }): RoomState {
+export function createRoom(a: { code: string; matchId: string; creator: Guest; settings: Settings; now: number; game?: GameId; maxPlayers?: number }): RoomState {
   return {
-    code: a.code, game: a.game ?? 'wordduel', mg: null, matchId: a.matchId, phase: 'lobby',
+    code: a.code, game: a.game ?? 'wordduel', mg: null, maxPlayers: clampPlayers(a.maxPlayers), matchId: a.matchId, phase: 'lobby',
     players: [newPlayer(a.creator, a.now)],
     turn: 0, turnNumber: 0, settings: a.settings,
     requests: [], guessLog: [], chat: [],
@@ -175,19 +185,19 @@ export function joinRoom(s: RoomState, g: Guest, now: number, opts: { allowNew?:
     return { ok: true, seat: existing, rejoined: true };
   }
   if (opts.allowNew === false) return fail('maintenance', 'WordDuel is in maintenance mode. Only existing players can reconnect.');
-  if (s.players.length >= 2) return fail('room_full', 'This room already has two players.');
-  if (s.players[0].nickname.toLowerCase() === g.nickname.toLowerCase())
-    return fail('nickname_taken', 'Your opponent already uses that nickname. Pick another one.');
+  if (s.players.length >= capacity(s)) return fail('room_full', `This room already has ${NUMBER_WORD[capacity(s)]} players.`);
+  if (s.players.some((p) => p.nickname.toLowerCase() === g.nickname.toLowerCase()))
+    return fail('nickname_taken', capacity(s) === 2 ? 'Your opponent already uses that nickname. Pick another one.' : 'Another player in this room already uses that nickname. Pick another one.');
   s.players.push(newPlayer(g, now));
   touch(s, now);
-  return { ok: true, seat: 1, rejoined: false };
+  return { ok: true, seat: s.players.length - 1, rejoined: false };
 }
 
 export function setReady(s: RoomState, seat: number, ready: boolean, now: number): Result<{ started: boolean }> {
   if (s.phase !== 'lobby') return fail('bad_phase', 'The lobby is closed for changes.');
   s.players[seat].ready = ready;
   touch(s, now);
-  if (s.players.length === 2 && s.players.every((p) => p.ready)) {
+  if (s.players.length === capacity(s) && s.players.every((p) => p.ready)) {
     if (s.game === 'wordduel') s.phase = 'words';
     else startMini(s, now);
     return { ok: true, started: true };
@@ -214,10 +224,10 @@ export function submitWord(s: RoomState, seat: number, raw: unknown, now: number
   if (!v.ok) return v;
   s.players[seat].word = v.word;
   touch(s, now);
-  if (s.players.length === 2 && s.players.every((p) => p.word)) {
+  if (s.players.length === capacity(s) && s.players.every((p) => p.word)) {
     s.phase = 'playing';
     s.startedAt = now;
-    s.turn = rand() < 0.5 ? 0 : 1;
+    s.turn = Math.min(s.players.length - 1, Math.floor(rand() * s.players.length));
     s.turnNumber = 1;
     return { ok: true, started: true };
   }
@@ -236,7 +246,8 @@ export function guess(s: RoomState, seat: number, raw: unknown, now: number): Re
   if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
   const me = s.players[seat];
   if (me.guessed.includes(letter) || me.hintLetters.includes(letter)) return fail('duplicate_guess', 'You already used that letter.');
-  const target = s.players[1 - seat].word!;
+  const tgt = targetOf(s, seat); // the next seat in the ring (with 2 players: your opponent)
+  const target = s.players[tgt].word!;
   const positions: number[] = [];
   for (let i = 0; i < target.length; i++) if (target[i] === letter) positions.push(i);
   const hit = positions.length > 0;
@@ -245,11 +256,11 @@ export function guess(s: RoomState, seat: number, raw: unknown, now: number): Re
   if (hit) me.correct++; else me.wrong++;
   s.guessLog.push({ seat, letter, hit, turn: s.turnNumber, at: now });
   touch(s, now);
-  if (isFullyRevealed(s, 1 - seat)) {
+  if (isFullyRevealed(s, tgt)) {
     finish(s, seat, now);
     return { ok: true, letter, hit, positions, finished: true, winner: seat };
   }
-  s.turn = 1 - seat;
+  s.turn = tgt; // the next seat plays next
   s.turnNumber++;
   return { ok: true, letter, hit, positions, finished: false, winner: null };
 }
@@ -275,7 +286,7 @@ export function requestHint(s: RoomState, seat: number, type: unknown, now: numb
   } else {
     if (!s.settings.letterHintEnabled) return fail('hint_disabled', 'Letter hints are turned off.');
     if (me.lettersReceived >= 1) return fail('no_hints_left', 'No letter hint left.');
-    if (hintableLetters(s, 1 - seat).length < 2) return fail('no_letters', "Your opponent's word is almost revealed - no letter hint is possible.");
+    if (hintableLetters(s, targetOf(s, seat)).length < 2) return fail('no_letters', "That word is almost revealed - no letter hint is possible.");
   }
   if (s.requests.some((r) => r.requester === seat && r.type === type && isOpen(r)))
     return fail('duplicate_request', 'You already have a pending request of that type.');
@@ -296,7 +307,7 @@ function findRequest(s: RoomState, id: unknown): HintRequest | undefined {
 export function ackHint(s: RoomState, seat: number, id: unknown, now: number): Result<{ request: HintRequest; changed: boolean }> {
   const r = findRequest(s, id);
   if (!r) return fail('no_request', 'Unknown request.');
-  if (r.requester === seat) return fail('not_allowed', 'Only your opponent can answer this request.');
+  if (targetOf(s, r.requester) !== seat) return fail('not_allowed', 'Only the player who was asked can answer this request.');
   if (r.status !== 'pending') return { ok: true, request: r, changed: false };
   if (now >= r.expiresAt) return { ok: true, request: r, changed: false };
   r.status = 'accepted';
@@ -310,7 +321,7 @@ export function respondHint(s: RoomState, seat: number, id: unknown, resp: HintR
   Result<{ request: HintRequest; revealed?: { letter: string; positions: number[] } }> {
   const r = findRequest(s, id);
   if (!r) return fail('no_request', 'Unknown request.');
-  if (r.requester === seat) return fail('not_allowed', 'Only your opponent can answer this request.');
+  if (targetOf(s, r.requester) !== seat) return fail('not_allowed', 'Only the player who was asked can answer this request.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The match is not in progress.');
   if (!isOpen(r)) return fail('request_closed', `This request is already ${r.status}.`);
   if (now >= r.expiresAt) {
@@ -486,7 +497,7 @@ export function playAgain(s: RoomState, seat: number, newMatchId: string, now: n
   if (s.phase !== 'finished' || s.closed) return fail('bad_phase', 'A rematch is only possible after a finished match.');
   s.players[seat].playAgain = true;
   touch(s, now);
-  if (s.players.length === 2 && s.players.every((p) => p.playAgain)) {
+  if (s.players.length === capacity(s) && s.players.every((p) => p.playAgain)) {
     s.matchId = newMatchId;
     if (s.game !== 'wordduel') {
       s.requests = []; s.guessLog = [];
@@ -528,7 +539,7 @@ export function matchDurationSeconds(s: RoomState): number | null {
 }
 
 export function guessedView(s: RoomState, guesser: number) {
-  const target = s.players[1 - guesser]?.word;
+  const target = s.players[targetOf(s, guesser)]?.word;
   const g = s.players[guesser];
   if (!target) return [];
   return [
@@ -537,11 +548,21 @@ export function guessedView(s: RoomState, guesser: number) {
   ];
 }
 
-/** Personalised, secret-safe snapshot for one seat. The opponent's word is NEVER included before the match ends. */
+/** How many letters of `owner`'s word are uncovered (public: it is only a count). */
+function shownCount(s: RoomState, owner: number): number {
+  const word = s.players[owner]?.word;
+  if (!word) return 0;
+  const rev = revealedSet(s, owner);
+  return [...word].filter((c) => rev.has(c)).length;
+}
+
+/** Personalised, secret-safe snapshot for one seat. Nobody else's word is EVER included before the match ends. */
 export function snapshotFor(s: RoomState, seat: number, connected: boolean[], now: number) {
-  const opp = 1 - seat;
+  const n = s.players.length;
+  const tgt = n > 1 ? targetOf(s, seat) : -1;    // whose word I am guessing
+  const att = n > 1 ? attackerOf(s, seat) : -1;  // who is guessing my word
   const me = s.players[seat];
-  const other = s.players[opp];
+  const other = tgt >= 0 ? s.players[tgt] : undefined;
   const over = s.phase === 'finished' || s.phase === 'closed';
   const reveal = s.phase === 'finished';
   const stat = (p?: PlayerState) => ({ attempts: p?.attempts ?? 0, correct: p?.correct ?? 0, wrong: p?.wrong ?? 0 });
@@ -549,7 +570,8 @@ export function snapshotFor(s: RoomState, seat: number, connected: boolean[], no
     synonym: p ? Math.max(0, s.settings.synonymHints - p.synonymsReceived) : 0,
     letter: p && s.settings.letterHintEnabled ? Math.max(0, 1 - p.lettersReceived) : 0,
   });
-  const incomingReq = s.requests.find((r) => r.requester !== seat && isOpen(r) && now < r.expiresAt);
+  // a hint request goes to the owner of the word the requester is guessing: the NEXT seat in the ring
+  const incomingReq = s.requests.find((r) => targetOf(s, r.requester) === seat && isOpen(r) && now < r.expiresAt);
   const incoming = incomingReq
     ? {
         id: incomingReq.id, type: incomingReq.type, status: incomingReq.status, expiresAt: incomingReq.expiresAt,
@@ -564,6 +586,7 @@ export function snapshotFor(s: RoomState, seat: number, connected: boolean[], no
   return {
     code: s.code,
     game: s.game,
+    maxPlayers: capacity(s),
     mini: miniView(s, seat, now),
     matchId: s.matchId,
     phase: s.phase,
@@ -577,15 +600,22 @@ export function snapshotFor(s: RoomState, seat: number, connected: boolean[], no
       connected: !!connected[i], wordSubmitted: !!p.word, playAgain: p.playAgain,
     })),
     myWord: me.word, // owner only
-    target: other?.word ? { length: other.word.length, pattern: patternOf(s, opp), guessed: guessedView(s, seat) } : null,
-    mine: me.word ? { length: me.word.length, pattern: patternOf(s, seat), guessed: guessedView(s, opp) } : null,
-    stats: [stat(s.players[0]), stat(s.players[1])],
-    hintsLeft: [hintsLeft(s.players[0]), hintsLeft(s.players[1])],
+    targetSeat: tgt >= 0 ? tgt : null,
+    attackerSeat: att >= 0 ? att : null,
+    target: other?.word ? { length: other.word.length, pattern: patternOf(s, tgt), guessed: guessedView(s, seat) } : null,
+    mine: me.word ? { length: me.word.length, pattern: patternOf(s, seat), guessed: guessedView(s, att) } : null,
+    // WordDuel ring overview (public, counts only): who is guessing whose word and how far along they are
+    ring: s.game === 'wordduel' && s.phase !== 'lobby'
+      ? s.players.map((p, i) => ({ seat: i, target: targetOf(s, i), length: p.word?.length ?? null, shown: shownCount(s, i), done: !!p.word && isFullyRevealed(s, i) }))
+      : null,
+    stats: s.players.map(stat),
+    hintsLeft: s.players.map(hintsLeft),
     incoming,
     outgoing,
     hintHistory: s.requests.map((r) => ({
       id: r.id, requester: r.requester, type: r.type, status: r.status,
-      payload: r.status === 'completed' ? r.payload : null,
+      // only the player who asked (and the one who answered) ever see the hint text
+      payload: r.status === 'completed' && (r.requester === seat || targetOf(s, r.requester) === seat) ? r.payload : null,
       requestedAt: r.createdAt, respondedAt: r.respondedAt,
     })),
     chat: s.chat.slice(-100),

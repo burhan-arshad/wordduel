@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS } from '../src/game/settings';
 
 const g = (id: string, nickname: string) => ({ id, nickname, avatar: 'fox' });
 const T0 = 5_000_000;
+const real = (L: string, i = 0): string => G.CHAIN_HINT_WORDS[L][i]; // a real English word that starts with L
 
 /** A started mini game. `rand` 0 => seat 0 starts / first word-list entry. */
 function start(game: G.GameId, rand: () => number = () => 0) {
@@ -112,24 +113,26 @@ test('word chain: first word must start with the shown letter, then each word wi
   assert.equal(errOf(act(s, 1, { a: 'word', word: 'whatever' })), 'not_your_turn');
   const wrongStart = need === 'T' ? 'apple' : 'tiger';
   assert.equal(errOf(act(s, 0, { a: 'word', word: wrongStart })), 'wrong_letter');
-  const first = `${need}ARE`;
+  const first = real(need);
   okOut(act(s, 0, { a: 'word', word: first.toLowerCase() }));
-  assert.equal(m.need, 'E');
+  assert.equal(m.need, first.slice(-1));
   assert.equal(s.turn, 1);
-  assert.equal(errOf(act(s, 1, { a: 'word', word: 'tree' })), 'wrong_letter');
-  okOut(act(s, 1, { a: 'word', word: 'elephant' }));
-  assert.equal(m.need, 'T');
+  assert.equal(errOf(act(s, 1, { a: 'word', word: first.slice(-1) === 'T' ? 'apple' : 'tree' })), 'wrong_letter');
+  const second = real(first.slice(-1));
+  okOut(act(s, 1, { a: 'word', word: second }));
+  assert.equal(m.need, second.slice(-1));
   assert.equal(m.words.length, 2);
 });
 
-test('word chain validation: letters only, 3+ letters, vowel, no triple letters, no repeats', () => {
+test('word chain validation: letters only, 3+ letters, REAL English words only, no repeats', () => {
   const need = 'A';
   const used = ['APPLE'];
-  for (const [w, code] of [['ab', 'invalid_word'], ['a1b', 'invalid_word'], ['a b', 'invalid_word'], ['', 'invalid_word'], ['apple', 'word_used'], ['bcd', 'wrong_letter'], ['arrrg', 'invalid_word'], [5, 'invalid_word']] as const) {
+  for (const [w, code] of [['ab', 'invalid_word'], ['a1b', 'invalid_word'], ['a b', 'invalid_word'], ['', 'invalid_word'], ['apple', 'word_used'], ['bcd', 'wrong_letter'], ['arrrg', 'not_a_word'], ['asdfgh', 'not_a_word'], ['aaaaa', 'not_a_word'], ['abcdefg', 'not_a_word'], [5, 'invalid_word']] as const) {
     const r = G.validateChainWord(w, need, used);
     assert.ok(!r.ok && r.code === code, `${String(w)} -> ${code}, got ${JSON.stringify(r)}`);
   }
   assert.ok(G.validateChainWord('  Orange ', 'O', used).ok);
+  assert.ok(G.validateChainWord('QUIZ', 'Q', []).ok && G.validateChainWord('samosa', 'S', []).ok && G.validateChainWord('Running', 'R', []).ok, 'common words, plurals and verb forms are accepted');
 });
 
 test('word chain: running out of time loses, the limit shrinks as the chain grows, giving up concedes', () => {
@@ -147,7 +150,7 @@ test('word chain: running out of time loses, the limit shrinks as the chain grow
   const r = okOut(act(s2, 0, { a: 'giveup' }));
   assert.ok(r.finished && s2.winner === 1);
   const s3 = start('chain');
-  const late = okOut(act(s3, 0, { a: 'word', word: `${(s3.mg as G.ChainState).need}ARE` }, (s3.mg as G.ChainState).deadline + 5));
+  const late = okOut(act(s3, 0, { a: 'word', word: real((s3.mg as G.ChainState).need) }, (s3.mg as G.ChainState).deadline + 5));
   assert.ok(late.finished && s3.winner === 1, 'a word that arrives after the deadline does not count');
 });
 
@@ -235,7 +238,7 @@ test('draw and guess: strokes are validated, merged by id, relayed to the guesse
   const d = m.drawer, o = 1 - d;
   assert.equal(errOf(act(s, o, { a: 'stroke', id: 'a', c: 0, w: 0, pts: [1, 1, 2, 2] })), 'not_drawer');
   const r = okOut(act(s, d, { a: 'stroke', id: 'a', c: 1, w: 1, pts: [10, 10, 20, 20] }));
-  assert.equal(r.relay?.to, o);
+  assert.deepEqual(r.relay?.to, [o]);
   assert.equal(r.changed, false);
   okOut(act(s, d, { a: 'stroke', id: 'a', c: 1, w: 1, pts: [30, 30.4, 5000, -5] }));
   assert.equal(m.strokes.length, 1, 'same id continues the same stroke');
@@ -358,7 +361,7 @@ test('word chain hints: every letter has hint words, hints are private, limited 
   assert.equal(mine.hintsLeft, 1);
   okOut(act(s, me, { a: 'hint' }));
   assert.equal(errOf(act(s, me, { a: 'hint' })), 'no_hints_left');
-  okOut(act(s, me, { a: 'word', word: `${m.need}ARE` }));
+  okOut(act(s, me, { a: 'word', word: real(m.need) }));
   assert.equal((G.miniView(s, me, T0 + 2) as any).hint, null, 'the hint disappears once the turn is played');
   assert.equal((G.miniView(s, me, T0 + 2) as any).hintsLeft, 0);
 });

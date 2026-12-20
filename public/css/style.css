@@ -703,3 +703,113 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .quizreveal { display: grid; gap: 4px; padding: 10px; border-radius: 14px; border: 1px dashed rgba(251, 191, 36, 0.6); background: rgba(251, 191, 36, 0.08); }
 .hp .nums .disc.p0 { background: #e11d48; }
 .hp .nums .disc.p1 { background: #f59e0b; }
+
+/* ================= 2 to 4 players ================= */
+/* room size picker */
+.sizepick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sizechoice { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--card2), var(--card)); color: var(--text); font: inherit; cursor: pointer; }
+.sizechoice b { font-size: 24px; line-height: 1; }
+.sizechoice span { font-size: 12px; color: var(--muted); font-weight: 800; }
+.sizechoice[aria-pressed="true"] { border-color: var(--orange, #ff8a4c); box-shadow: 0 0 18px rgba(255, 138, 76, 0.4); background: linear-gradient(135deg, rgba(255, 138, 76, 0.22), rgba(255, 77, 122, 0.14)); }
+/* lobby */
+.players.n3 { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.players.n4 { grid-template-columns: repeat(2, 1fr); }
+.players.n3 .pcard { padding: 12px 4px; font-size: 13px; }
+/* player strip in the games: everybody gets a compact card */
+.hud.multi { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.hud.multi.n4 { grid-template-columns: repeat(2, 1fr); }
+.hud.multi .hp { text-align: left; border-left: 3px solid transparent; }
+.hud.multi .hp .nums { flex-wrap: wrap; white-space: normal; }
+.hud.multi .hp.s0 { border-left-color: #e11d48; }
+.hud.multi .hp.s1 { border-left-color: #f59e0b; }
+.hud.multi .hp.s2 { border-left-color: #38bdf8; }
+.hud.multi .hp.s3 { border-left-color: #34d399; }
+.hud.multi .hp.out { opacity: 0.5; filter: grayscale(0.7); }
+.hud.multi .hp .chip { font-size: 10px; padding: 1px 6px; }
+/* WordDuel ring overview */
+.ring { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ring[hidden] { display: none; }
+.ringitem { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 12px; font-weight: 800; }
+.ringitem.turn { border-color: var(--green); box-shadow: 0 0 12px rgba(52, 211, 153, 0.45); }
+.ringitem.me .rn:first-of-type { color: #ffb35c; }
+.ringitem .ra { color: var(--muted); }
+.ringitem .rp { color: var(--amber, #fbbf24); font-variant-numeric: tabular-nums; }
+/* Connect Four with more colours and a bigger board */
+.c4board { grid-template-columns: repeat(var(--c4cols, 7), 1fr); }
+.c4cell.p2 { background: radial-gradient(circle at 35% 30%, #bae6fd, #0ea5e9 55%, #0c4a6e); box-shadow: 0 2px 0 #082f49, inset 0 -3px 6px rgba(0, 0, 0, 0.3); }
+.c4cell.p3 { background: radial-gradient(circle at 35% 30%, #bbf7d0, #22c55e 55%, #14532d); box-shadow: 0 2px 0 #052e16, inset 0 -3px 6px rgba(0, 0, 0, 0.3); }
+.hp .nums .disc.p2 { background: #0ea5e9; }
+.hp .nums .disc.p3 { background: #22c55e; }
+.c4board { gap: 4px; padding: 8px; }
+/* Tic-Tac-Toe: board size follows the player count */
+.tttboard { grid-template-columns: repeat(var(--tcols, 3), 1fr); }
+.tttboard.c4 { gap: 6px; max-width: 360px; }
+.tttboard.c5 { gap: 5px; max-width: 380px; }
+.tttboard.c4 .tcell, .tttboard.c5 .tcell { border-radius: 12px; font-size: clamp(24px, 8.5vw, 40px); }
+.tcell.x3 { color: #34d399; text-shadow: 0 0 18px rgba(52, 211, 153, 0.7); }
+.tcell.x4 { color: #fbbf24; text-shadow: 0 0 18px rgba(251, 191, 36, 0.7); }
+.tmark.m2 { color: #34d399; border-color: rgba(52, 211, 153, 0.6); }
+.tmark.m3 { color: #fbbf24; border-color: rgba(251, 191, 36, 0.6); }
+/* Minesweeper: grid follows the player count */
+.minesboard { grid-template-columns: repeat(var(--mcols, 6), 1fr); }
+.mcell.by2 { border-color: rgba(56, 189, 248, 0.8); }
+.mcell.by3 { border-color: rgba(52, 211, 153, 0.8); }
+.minesboard .mcell .mnm { font-size: 8px; }
+/* Tug of War with 3 or 4 players: one bar per player */
+.tugbars { display: grid; gap: 8px; padding: 6px 2px; }
+.tugbars[hidden], .ropewrap[hidden] { display: none; }
+.tugbar { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.tugbar .tbtrack { height: 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.tugbar .tbtrack i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #e11d48, #ff8a4c); transition: width 0.1s linear; }
+.tugbar.s1 .tbtrack i { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.tugbar.s2 .tbtrack i { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+.tugbar.s3 .tbtrack i { background: linear-gradient(90deg, #16a34a, #34d399); }
+.tugbar.me { font-weight: 900; }
+.tugbar b { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.tugbar .lead { min-width: 3em; text-align: right; font-size: 12px; font-weight: 800; }
+/* Word Chain with more players */
+.chainword.s2 { border-color: rgba(56, 189, 248, 0.55); }
+.chainword.s3 { border-color: rgba(52, 211, 153, 0.55); }
+.chainword .by { display: block; font-size: 10px; opacity: 0.7; letter-spacing: 0; text-transform: none; }
+/* results with 3 or 4 players */
+.rtable { display: grid; grid-template-columns: minmax(70px, auto) repeat(var(--n, 3), 1fr); gap: 8px 6px; align-items: center; text-align: center; }
+.rtable .head { display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 900; font-size: 13px; overflow-wrap: anywhere; }
+.rtable .head.champ { color: #fbbf24; }
+.rtable .lab { color: var(--muted); font-size: 13px; font-weight: 800; text-align: left; }
+.rtable .val { font-size: 22px; font-weight: 900; }
+.rescard { display: grid; gap: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); }
+.rescard.champ { border-color: #fbbf24; box-shadow: 0 0 16px rgba(251, 191, 36, 0.25); }
+.rescard .head { display: flex; align-items: center; gap: 8px; }
+
+/* ================= Memory Match, Word Scramble, Emoji Charades ================= */
+.g-memory .gcic { background: linear-gradient(135deg, #0d9488, #2dd4bf); box-shadow: 0 3px 0 #134e4a, 0 0 18px rgba(45, 212, 191, 0.4); }
+.g-scramble .gcic { background: linear-gradient(135deg, #4f46e5, #818cf8); box-shadow: 0 3px 0 #312e81, 0 0 18px rgba(129, 140, 248, 0.4); }
+.g-charades .gcic { background: linear-gradient(135deg, #ea580c, #fbbf24); box-shadow: 0 3px 0 #7c2d12, 0 0 18px rgba(251, 191, 36, 0.4); }
+.catline { text-align: center; font-weight: 800; font-size: 13px; color: var(--muted); min-height: 18px; }
+.catline.hard { color: #ff8a4c; }
+/* Memory */
+.memboard { display: grid; grid-template-columns: repeat(var(--memcols, 4), 1fr); gap: 7px; width: 100%; max-width: 420px; margin: 4px auto; }
+.mcard { aspect-ratio: 3 / 4; display: grid; place-items: center; border-radius: 14px; border: 1px solid var(--line); font: inherit; color: var(--text); cursor: pointer; transition: transform 0.12s, background 0.2s; padding: 0; }
+.mcard .mface { font-size: clamp(22px, 7.5vw, 38px); line-height: 1; }
+.mcard.down { background: linear-gradient(135deg, #3b2f63, #1f1a38); }
+.mcard.down .mface { opacity: 0.55; font-size: clamp(16px, 5vw, 24px); }
+.mcard.down:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(255, 138, 76, 0.7); }
+.mcard:disabled { opacity: 1; cursor: default; }
+.mcard.up { background: #fff; box-shadow: 0 0 16px rgba(255, 255, 255, 0.3); }
+.mcard.found { background: #0e0e11; border-width: 2px; }
+.mcard.found.by0 { border-color: #e11d48; } .mcard.found.by1 { border-color: #f59e0b; }
+.mcard.found.by2 { border-color: #38bdf8; } .mcard.found.by3 { border-color: #34d399; }
+.mcard.flipin { animation: tpop 0.25s ease both; }
+/* Word Scramble */
+.scrtiles { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
+.scrtile { display: grid; place-items: center; width: clamp(30px, 9.5vw, 44px); height: clamp(38px, 11.5vw, 54px); border-radius: 10px; background: linear-gradient(180deg, #3b2f63, #1f1a38); border: 1px solid var(--line); font-size: clamp(20px, 6.5vw, 30px); font-weight: 950; box-shadow: 0 3px 0 #120f22; }
+/* Emoji Charades */
+.charcard { display: grid; gap: 10px; padding: 14px; text-align: center; }
+.emojiboard { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; min-height: 76px; padding: 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px dashed var(--line); }
+.emojiboard .emo { font-size: clamp(34px, 11vw, 52px); line-height: 1.1; animation: tpop 0.2s ease both; }
+.emojipalette { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; padding: 8px; max-height: 210px; overflow-y: auto; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.emojipalette[hidden] { display: none; }
+.emobtn { font-size: 24px; line-height: 1; padding: 6px 0; border-radius: 10px; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.emobtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); transform: scale(1.1); }
+.emobtn:disabled { opacity: 0.35; cursor: default; }
+

@@ -8,7 +8,7 @@ import { upsertGuest } from '../database/players';
 import { countActiveRooms, createRoomRows, getRoom, releaseClosedCode, setRoomStatus } from '../database/rooms';
 import { getLeaderboard } from '../database/leaderboard';
 import { publicSettings } from '../game/settings';
-import { isGameId } from '../game/games';
+import { isGameId, MIN_PLAYERS, MAX_PLAYERS } from '../game/games';
 
 // Best-effort, per-isolate limiters. Add a Cloudflare WAF rate-limiting rule for stronger protection (see docs).
 const roomLimiter = new RateLimiter(10, 60_000);
@@ -105,6 +105,10 @@ async function createRoom(req: Request, env: Env): Promise<Response> {
   const gameRaw = (b as { game?: unknown }).game ?? 'wordduel';
   if (!isGameId(gameRaw)) return apiError(400, 'invalid_game', 'Pick one of the games.');
   const game = gameRaw;
+  // how many players the room is for: 2 (default), 3 or 4. The match starts when the room is full and everybody is ready.
+  const pRaw = (b as { maxPlayers?: unknown }).maxPlayers ?? 2;
+  if (typeof pRaw !== 'number' || !Number.isInteger(pRaw) || pRaw < MIN_PLAYERS || pRaw > MAX_PLAYERS) return apiError(400, 'invalid_players', `Choose ${MIN_PLAYERS}, 3 or ${MAX_PLAYERS} players.`);
+  const maxPlayers = pRaw;
   const custom = validateCustomCode((b as { customCode?: unknown }).customCode);
   if (!custom.ok) return apiError(400, 'invalid_code', custom.message);
   const now = Date.now();
@@ -122,7 +126,7 @@ async function createRoom(req: Request, env: Env): Promise<Response> {
     if (await createRoomRows(env.DB, { code: candidate, matchId, creatorId: guest.id, nickname, now, game })) { code = candidate; break; }
   }
   if (!code) return apiError(500, 'code_generation_failed', 'Could not create a room. Try again.');
-  const res = await doCall(env, code, '/init', { code, matchId, player: { id: guest.id, nickname, avatar }, settings, game });
+  const res = await doCall(env, code, '/init', { code, matchId, player: { id: guest.id, nickname, avatar }, settings, game, maxPlayers });
   if (res.status !== 200) {
     await setRoomStatus(env.DB, code, 'closed', now);
     return apiError(500, 'room_init_failed', 'Could not start the room. Try again.');

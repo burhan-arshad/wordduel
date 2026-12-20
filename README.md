@@ -14,7 +14,7 @@ cp .dev.vars.example .dev.vars          # then edit ADMIN_PASSWORD and SESSION_S
 npx wrangler d1 migrations apply wordduel-db --local
 npx wrangler dev                         # http://localhost:8787
 ```
-Open the URL in two browser windows (one normal, one private) to play both sides. Admin: `/admin/`.
+Open the URL in two to four browser windows (a normal one and private ones) to play every side. Admin: `/admin/`.
 Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) - admin: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md) - tests: [docs/TESTING.md](docs/TESTING.md).
 
 ## Games (pick one on the home page)
@@ -22,18 +22,15 @@ Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/D
 |---|---|
 | WordDuel | Secret words, letter guessing, hints (original game) |
 | Connect Four | 7x6 board, drop discs, get four in a row |
-| Draw & Guess | One draws a secret word live, the other guesses; 4 rounds of 2 minutes, roles swap; the guesser can ask the drawer for 1 hint per word |
-| Tug of War | Tap as fast as you can (a long rope: it takes many taps), best of 3 rounds of 12 s |
-| Word Chain | Each word starts with the last letter of the previous one; 45 s per word, shrinking slowly; 2 hints per game for any letter |
-| Minesweeper Duel | Student edition: take turns opening boxes (Pen, Chai, Samosa...). Open a bomb (Surprise Test, Load Shedding...) and you lose |
-| Tic-Tac-Toe | Classic 3x3, best of 3 rounds, X and O have their own colours |
-| Emoji Quiz | Guess student things from emoji and clues; the first correct answer scores, 10 questions |
+| Draw & Guess | One draws a secret word live, the other guesses; 4 rounds, roles swap |
+| Tug of War | Tap as fast as you can, best of 3 rounds |
+| Word Chain | Each word starts with the last letter of the previous one; the timer shrinks |
 
 All games share the room link, chat, synced YouTube music, rematch, "your turn" alert and a per-game leaderboard. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
 
 ## How WordDuel works
-1. Create a room (nickname + avatar) and send the invite link; the friend joins (a third player is refused).
-2. Both press **Ready**, then each chooses a secret word (3-12 letters by default, A-Z).
+1. Create a room (nickname + avatar + **2, 3 or 4 players**) and send the invite link; the friends join until the room is full (one more is refused).
+2. Everybody presses **Ready** (the match starts when the room is full and all are ready), then each player chooses a secret word (3-12 letters by default, A-Z).
 3. Players alternate, one letter per turn. All copies of a correct letter are revealed. First to reveal the other's word wins.
 4. **Hints (manual, never automatic):** a player can ask for up to 2 *synonym* hints and 1 *letter* hint. The opponent gets a popup, types a synonym or picks a letter from their own word, and sends it. Declined / expired / cancelled requests cost nothing.
 5. After the match: stats, both words, rematch, feedback form.
@@ -80,3 +77,31 @@ The login is exactly `ADMIN_USERNAME` + `ADMIN_PASSWORD` (8+ characters), togeth
 ## YouTube music
 
 Add songs by pasting YouTube links in Admin -> Music. They play for both players through YouTube's official embedded player, so no MP3 files need to be downloaded or uploaded. See docs/ADMIN_GUIDE.md.
+
+## 2 to 4 players
+
+Every game works with 2, 3 or 4 players. The host picks the room size when creating the room; with 2 players every game plays exactly like the original duel.
+
+| Game | With 3 or 4 players |
+| --- | --- |
+| WordDuel | The words form a **circle**: you guess the word of the player who plays right after you, and the player before you guesses yours. Hints are asked from the owner of the word you are guessing. First to uncover a whole word wins. |
+| Tug of War | Everybody pulls for themselves: get 80 taps ahead of the best of the others to win the round, or have the most taps when time is up. Best of 3 rounds. |
+| Word Chain | Turns go round the table. Running out of time or giving up knocks you out; the others play on and the last one in wins. 2 hints per player. |
+| Draw & Guess | Everybody draws twice (6 rounds with 3 players, 8 with 4). Anybody can guess; anybody can ask the drawer for the one hint per word. |
+| Connect Four | Bigger board (8x7 for 3 players, 9x7 for 4), one colour per player. |
+| Minesweeper Duel | 7x6 with 8 bombs for 3 players, 8x6 with 10 bombs for 4. A bomb knocks you out, the last one standing wins. |
+| Tic-Tac-Toe | 4x4 board for 3 players, 5x5 for 4 (three in a row); everybody starts one round, the most rounds won wins. Marks: X, O, triangle, square. |
+| Emoji Quiz | All answer at once; first correct answer scores. |
+| Memory Match | Bigger board (5x4 / 6x4); most pairs wins. |
+| Word Scramble | All answer at once; first correct answer scores. |
+| Emoji Charades | Everybody describes twice; anybody can guess. |
+
+**Database:** run the new migration (`migrations/0003_multiplayer.sql`) once: `npm run db:migrate:remote` (and `db:migrate:local` for local testing). It adds the player count to `game_matches` and lets `match_statistics` store seats 0-3.
+
+## Dictionary, harder drawings and more games
+
+- **Word Chain only accepts real English words.** The built-in dictionary (`src/game/dictionary.ts`, about 78,000 everyday words, generated from the `word-list` package filtered by real-world use) is checked on the server, so made-up words are refused and the player keeps their turn.
+- **Draw & Guess is harder.** About 400 words in 11 categories (animals, objects, places, Pakistan, food, actions, ideas, jobs, nature, fun, fantasy). Two thirds of the rounds use a hard word. Guessers see the category and a Hard/Medium badge. Change `DRAW.HARD_SHARE` to make it easier or harder.
+- **Memory Match:** flip two cards, find pairs; a match gives another turn. 4x4 / 5x4 / 6x4 cards for 2 / 3 / 4 players.
+- **Word Scramble:** unscramble the letters; category shown at once, the first letter after 12 seconds; another real word with the same letters also counts.
+- **Emoji Charades:** like Draw & Guess, but the describer can only use emoji (up to 10) to hint at a secret phrase.

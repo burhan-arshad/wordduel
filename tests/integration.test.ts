@@ -1,5 +1,6 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import * as G from '../src/game/games';
 import { api, beginMatch, connect, createEnv, startRoom, worker, type Player, type TestEnv } from './helpers/harness';
 
 const WORDS = { BANANA: ['B', 'A', 'N'], HAPPY: ['H', 'A', 'P', 'Y'] } as const;
@@ -1044,7 +1045,7 @@ test('word chain over sockets: the alarm ends the match when the player to move 
   await p1.send({ t: 'ready', ready: true }); await p2.send({ t: 'ready', ready: true });
   const mover = p1.state().turn === 0 ? p1 : p2;
   const need = p1.state().mini.need as string;
-  await mover.send({ t: 'mg', a: 'word', word: `${need}ARE` });
+  await mover.send({ t: 'mg', a: 'word', word: G.CHAIN_HINT_WORDS[need][0] });
   assert.equal(p1.state().mini.words.length, 1);
   assert.equal(p1.state().turn, 1 - mover.seat);
   t.mock.timers.tick(50_000); // past the 45 s limit

@@ -4,36 +4,48 @@ import { h, icon } from './ui.js';
 
 export const GAME_META = {
   wordduel: {
-    id: 'wordduel', name: 'WordDuel', tag: 'Word', icon: 'type', tagline: 'Guess your friend’s secret word, letter by letter.',
-    rules: ['Each player secretly picks a word.', 'Take turns guessing one letter of the other word.', 'Ask your opponent for hints. They decide what to give you.', 'The first to uncover the whole word wins.'],
+    id: 'wordduel', name: 'WordDuel', tag: 'Word', icon: 'type', tagline: 'Guess the secret word of the player next to you, letter by letter.',
+    rules: ['Each player secretly picks a word.', 'Take turns guessing one letter of the word you are aiming at. With 2 players that is your opponent; with 3 or 4 players it is the player who plays right after you, so the words form a circle.', 'Ask the owner of that word for hints. They decide what to give you.', 'The first player to uncover a whole word wins.'],
   },
   tug: {
-    id: 'tug', name: 'Tug of War', tag: 'Quick', icon: 'tug', tagline: 'Tap faster than your friend and drag the rope over.',
-    rules: ['Best of 3 rounds, each lasts 12 seconds.', 'Tap the big button as fast as you can. The rope is long, so it takes a LOT of taps to drag it over.', 'Pull the rope to your side, or be ahead when time runs out, to win the round.', 'First to win 2 rounds wins the match.'],
+    id: 'tug', name: 'Tug of War', tag: 'Quick', icon: 'tug', tagline: 'Tap faster than the others and drag the rope over.',
+    rules: ['Best of 3 rounds, each lasts 12 seconds.', 'Tap the big button as fast as you can. The rope is long, so it takes a LOT of taps to drag it over.', 'Pull the rope to your side, or be ahead when time runs out, to win the round. With 3 or 4 players everybody pulls for themselves: get far ahead of the best of the others.', 'First to win 2 rounds wins the match.'],
   },
   chain: {
     id: 'chain', name: 'Word Chain', tag: 'Word', icon: 'link', tagline: 'Each word starts with the last letter of the one before.',
-    rules: ['You get a starting letter. Take turns typing a word that starts with it.', 'Your friend’s next word must start with the last letter of yours.', 'No repeats, at least 3 letters. You get plenty of time, but it slowly gets shorter.', 'Stuck? Use a hint (2 per game) for any letter. Run out of time and you lose.'],
+    rules: ['You get a starting letter. Take turns typing a word that starts with it.', 'The next player’s word must start with the last letter of yours.', 'No repeats, at least 3 letters. You get plenty of time, but it slowly gets shorter.', 'Stuck? Use a hint (2 per game) for any letter. Run out of time and you lose. With 3 or 4 players you are knocked out and the others play on; the last one in wins.'],
   },
   draw: {
-    id: 'draw', name: 'Draw & Guess', tag: 'Party', icon: 'pencil', tagline: 'One draws a secret word, the other guesses it.',
-    rules: ['4 rounds. You take turns drawing.', 'The drawer sees a secret word and draws it, with no letters or numbers.', 'The guesser types guesses. Faster guesses score more.', 'Stuck? Ask your friend for a hint (1 per word, a little less score).', 'Most points after 4 rounds wins.'],
+    id: 'draw', name: 'Draw & Guess', tag: 'Party', icon: 'pencil', tagline: 'One draws a secret word, everybody else guesses it.',
+    rules: ['Everybody draws twice (4 rounds with 2 players, 6 with 3, 8 with 4).', 'The drawer sees a secret word and draws it, with no letters or numbers.', 'The guesser types guesses. Faster guesses score more.', 'Stuck? Ask the drawer for a hint (1 per word, a little less score for whoever solves it).', 'Most points after 4 rounds wins.'],
   },
   connect4: {
     id: 'connect4', name: 'Connect Four', tag: 'Board', icon: 'grid', tagline: 'Drop discs and get four in a row.',
-    rules: ['Take turns dropping a disc into one of the 7 columns.', 'Discs fall to the lowest free spot.', 'Connect four of your discs in a row, a column or a diagonal.', 'If the board fills up, it is a draw.'],
+    rules: ['Take turns dropping a disc into one of the columns (the board gets bigger with 3 or 4 players).', 'Discs fall to the lowest free spot.', 'Connect four of your discs in a row, a column or a diagonal.', 'If the board fills up, it is a draw.'],
   },
   mines: {
     id: 'mines', name: 'Minesweeper Duel', tag: 'Student', icon: 'bomb', tagline: 'Open boxes of student life. Do not open the Surprise Test!',
-    rules: ['A grid of boxes. Each one hides a student thing: Pen, Notes, Chai, Samosa, Calculator, Bus Pass...', 'Take turns opening one box each.', 'Some boxes hide a bomb like Surprise Test or Load Shedding. Whoever opens a bomb loses!', 'A number on a safe box tells how many bombs hide in the boxes around it. Use it to stay safe.', 'The first box is always safe.'],
+    rules: ['A grid of boxes. Each one hides a student thing: Pen, Notes, Chai, Samosa, Calculator, Bus Pass...', 'Take turns opening one box each.', 'Some boxes hide a bomb like Surprise Test or Load Shedding. Whoever opens a bomb loses! With 3 or 4 players you are out and the others play on; the last one standing wins.', 'A number on a safe box tells how many bombs hide in the boxes around it. Use it to stay safe.', 'The first box is always safe.'],
   },
   tictactoe: {
     id: 'tictactoe', name: 'Tic-Tac-Toe', tag: 'Classic', icon: 'hash', tagline: 'Three in a row wins. Best of 3 rounds.',
-    rules: ['X and O take turns marking a square.', 'Get three in a row, a column or a diagonal to win the round.', 'Best of 3: the first player to win 2 rounds wins the match.', 'The player who starts switches every round.'],
+    rules: ['Players take turns marking a square (X, O, then ▲ and ■ for 3 and 4 players).', 'Get three in a row, a column or a diagonal to win the round.', '2 players: classic 3x3, best of 3. 3 players: 4x4 board. 4 players: 5x5 board. With 3 or 4 players everybody starts one round and the most round wins takes the match.', 'The player who starts switches every round.'],
   },
   quiz: {
     id: 'quiz', name: 'Emoji Quiz', tag: 'Student', icon: 'help-circle', tagline: 'Guess the student thing from the emoji. Fastest wins!',
-    rules: ['10 questions about student life: Calculator, Bus, Canteen, Chai...', 'An emoji is shown. A written clue appears after 10 seconds.', 'You both type at the same time. The first correct answer scores the point.', 'Wrong answers cost nothing, so keep trying. Most points wins.'],
+    rules: ['10 questions about student life: Calculator, Bus, Canteen, Chai...', 'An emoji is shown. A written clue appears after 10 seconds.', 'You all type at the same time. The first correct answer scores the point.', 'Wrong answers cost nothing, so keep trying. Most points wins.'],
+  },
+  memory: {
+    id: 'memory', name: 'Memory Match', tag: 'Classic', icon: 'grid', tagline: 'Flip two cards, find the pairs. Remember where they are!',
+    rules: ['All the cards start face down. On your turn flip two cards.', 'If they match, you keep the pair and play again. If not, both turn back and the next player goes.', 'Remember what everybody flipped! The board gets bigger with 3 or 4 players.', 'The player with the most pairs wins.'],
+  },
+  scramble: {
+    id: 'scramble', name: 'Word Scramble', tag: 'Words', icon: 'shuffle', tagline: 'Unscramble the mixed up letters before the others do.',
+    rules: ['10 words with their letters mixed up. The category is shown at once.', 'The first letter appears after 12 seconds.', 'You all type at the same time. The first correct answer scores the point. Another real word made of the same letters counts too.', 'Wrong answers cost nothing, so keep trying. Most points wins.'],
+  },
+  charades: {
+    id: 'charades', name: 'Emoji Charades', tag: 'Party', icon: 'smile', tagline: 'Describe a secret phrase using only emoji. Others guess!',
+    rules: ['One player gets a secret phrase and can only use emoji (up to 10) to describe it.', 'Everybody else guesses. The category and the number of letters are shown.', 'The faster the guess, the more points for the guesser and the describer.', 'Everybody describes twice. Most points wins.'],
   },
 };
 
@@ -55,24 +67,33 @@ export function createGames(ctx) {
   let tugKey = null;
 
   // ---------------------------------------------------------------- shared pieces
-  /** Two player cards with a one-line status each. `info(seat, st)` returns the little text under the name. */
+  const SEAT_COLORS = ['Rose', 'Gold', 'Sky', 'Green'];
+  const MARKS = ['X', 'O', '▲', '■'];
+  const nick = (st, seat) => st.players[seat]?.nickname ?? 'Player';
+  const turnName = (st) => (st.turn >= 0 ? nick(st, st.turn) : 'the others');
+  const listNames = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+  /** One card per player with a one-line status each. `info(seat, st)` returns the little text under the name.
+   *  2 players: the classic "you VS opponent" layout. 3 or 4 players: a compact card for everybody, in seat order. */
   function strip(info) {
-    const me = h('div', { class: 'hp me' }), opp = h('div', { class: 'hp opp' });
-    const el = h('div', { class: 'hud' }, me, h('div', { class: 'vs' }, 'VS'), opp);
-    const paint = (node, st, seat, mine) => {
+    const el = h('div', { class: 'hud' });
+    const card = (st, seat, cls) => {
       const p = st.players[seat];
-      node.className = `hp ${mine ? 'me' : 'opp'}`;
-      node.replaceChildren(
-        h('div', { class: 'who' }, avatar(p.avatar, 26), h('span', { class: 'n' }, mine ? `${p.nickname} (you)` : p.nickname)),
-        h('div', { class: 'nums' }, info(seat, st)));
+      return h('div', { class: cls },
+        h('div', { class: 'who' }, avatar(p.avatar, 26), h('span', { class: 'n' }, seat === st.seat ? `${p.nickname} (you)` : p.nickname)),
+        h('div', { class: 'nums' }, info(seat, st), st.mini?.out?.[seat] ? h('span', { class: 'chip off' }, 'Out') : ''));
     };
     return {
       el,
       update(st, turnSeat) {
-        paint(me, st, st.seat, true);
-        paint(opp, st, 1 - st.seat, false);
-        me.classList.toggle('turn', turnSeat === st.seat);
-        opp.classList.toggle('turn', turnSeat === 1 - st.seat);
+        const count = st.players.length;
+        if (count === 2) {
+          const opp = 1 - st.seat;
+          el.className = 'hud';
+          el.replaceChildren(card(st, st.seat, `hp me${turnSeat === st.seat ? ' turn' : ''}`), h('div', { class: 'vs' }, 'VS'), card(st, opp, `hp opp${turnSeat === opp ? ' turn' : ''}`));
+        } else {
+          el.className = `hud multi n${count}`;
+          el.replaceChildren(...st.players.map((_, seat) => card(st, seat, `hp s${seat}${seat === st.seat ? ' me' : ''}${turnSeat === seat ? ' turn' : ''}${st.mini?.out?.[seat] ? ' out' : ''}`)));
+        }
       },
     };
   }
@@ -92,18 +113,22 @@ export function createGames(ctx) {
 
   // ---------------------------------------------------------------- Connect Four
   function screenConnect4() {
-    const cols = [];
+    let cols = [], dims = '';
     const board = h('div', { class: 'c4board', role: 'group', 'aria-label': 'Connect four board' });
-    for (let c = 0; c < 7; c++) {
-      const cells = Array.from({ length: 6 }, () => h('div', { class: 'c4cell' }));
-      const btn = h('button', { class: 'c4col', type: 'button', 'aria-label': `Drop a disc in column ${c + 1}`, 'data-col': c, onclick: () => drop(c) }, ...cells);
-      cols.push({ btn, cells });
-      board.append(btn);
-    }
     const turnbar = h('div', { class: 'turnbar' });
     const legend = h('div', { class: 'c4legend sub' });
-    const st0 = strip((seat) => [h('span', { class: `disc p${seat}` }), h('span', {}, seat === 0 ? 'Rose discs' : 'Gold discs')]);
+    const st0 = strip((seat) => [h('span', { class: `disc p${seat}` }), h('span', {}, `${SEAT_COLORS[seat]} discs`)]);
     let lastSeen = null;
+    function build(C, R) { // the board has 7x6, 8x7 or 9x7 squares depending on the number of players
+      dims = `${C}x${R}`; cols = [];
+      board.style.setProperty('--c4cols', String(C));
+      board.replaceChildren(...Array.from({ length: C }, (_, c) => {
+        const cells = Array.from({ length: R }, () => h('div', { class: 'c4cell' }));
+        const btn = h('button', { class: 'c4col', type: 'button', 'aria-label': `Drop a disc in column ${c + 1}`, 'data-col': c, onclick: () => drop(c) }, ...cells);
+        cols.push({ btn, cells });
+        return btn;
+      }));
+    }
     function drop(c) {
       const st = S.st;
       if (!st || st.phase !== 'playing' || st.turn !== st.seat) return;
@@ -114,16 +139,18 @@ export function createGames(ctx) {
     const el = h('div', { class: 'stack game c4' }, st0.el, turnbar, board, legend);
     show('game', el, (st) => {
       const m = st.mini;
+      const C = m.cols, R = m.rows;
+      if (dims !== `${C}x${R}`) { build(C, R); lastSeen = null; }
       const myTurn = st.phase === 'playing' && st.turn === st.seat;
       st0.update(st, st.phase === 'playing' ? st.turn : null);
       turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
-      turnbar.textContent = myTurn ? 'Your turn - pick a column!' : `Waiting for ${st.players[1 - st.seat].nickname}…`;
+      turnbar.textContent = myTurn ? 'Your turn - pick a column!' : `Waiting for ${turnName(st)}…`;
       const win = new Set(m.win || []);
-      for (let c = 0; c < 7; c++) {
+      for (let c = 0; c < C; c++) {
         const { btn, cells } = cols[c];
         btn.disabled = !myTurn || m.board[c] !== 0;
-        for (let r = 0; r < 6; r++) {
-          const idx = r * 7 + c, v = m.board[idx];
+        for (let r = 0; r < R; r++) {
+          const idx = r * C + c, v = m.board[idx];
           const cell = cells[r];
           const was = cell.dataset.v;
           cell.dataset.v = String(v);
@@ -132,7 +159,7 @@ export function createGames(ctx) {
         }
       }
       lastSeen = m.moves;
-      legend.textContent = `${m.moves} of 42 discs played`;
+      legend.textContent = `${m.moves} of ${C * R} discs played`;
     });
   }
 
@@ -153,7 +180,7 @@ export function createGames(ctx) {
       err.textContent = '';
       if (send({ t: 'mg', a: 'word', word: w })) pending = w;
     } }, input, go);
-    const giveUp = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (confirm('Give up and let your friend win?')) mg('giveup'); } }, icon('flag'), 'Give up');
+    const giveUp = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (confirm(S.st.players.length === 2 ? 'Give up and let your friend win?' : 'Give up and leave the chain? The others play on.')) mg('giveup'); } }, icon('flag'), 'Give up');
     const hintLbl = h('span', {}, 'Hint (2 left)');
     const hintBtn = h('button', { class: 'btn ghost small', type: 'button', onclick: () => mg('hint') }, icon('lightbulb'), hintLbl);
     const hintBox = h('div', { class: 'hintbox', hidden: true, role: 'status' });
@@ -166,23 +193,23 @@ export function createGames(ctx) {
     show('game', el, (st) => {
       const m = st.mini;
       const myTurn = st.phase === 'playing' && st.turn === st.seat;
-      const oppName = st.players[1 - st.seat].nickname;
-      // per-player word counts come from the words list the server sends (last 12) plus the total
+      const oppName = turnName(st);
+      const out = !!m.out?.[st.seat];
       st0.update(st, st.turn);
       need.textContent = m.need;
       needLbl.textContent = myTurn ? 'Your word starts with' : `${oppName}'s word starts with`;
       turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
-      turnbar.textContent = myTurn ? `Your turn - a word starting with ${m.need}` : `Waiting for ${oppName}…`;
+      turnbar.textContent = out ? 'You are out. Watch the others finish!' : myTurn ? `Your turn - a word starting with ${m.need}` : `Waiting for ${oppName}…`;
       input.placeholder = `Starts with ${m.need}…`;
       input.disabled = !myTurn; go.disabled = !myTurn;
-      list.replaceChildren(...[...m.words].reverse().map((x, i) => h('div', { class: `chainword ${x.seat === st.seat ? 'me' : 'opp'}${i === 0 ? ' newest' : ''}` },
-        h('span', {}, [...x.w].slice(0, -1).join('')), h('b', {}, x.w.slice(-1)))));
+      list.replaceChildren(...[...m.words].reverse().map((x, i) => h('div', { class: `chainword s${x.seat} ${x.seat === st.seat ? 'me' : 'opp'}${i === 0 ? ' newest' : ''}`, title: st.players[x.seat]?.nickname },
+        st.players.length > 2 && x.seat !== st.seat ? h('small', { class: 'by' }, st.players[x.seat].nickname) : '', h('span', {}, [...x.w].slice(0, -1).join('')), h('b', {}, x.w.slice(-1)))));
       if (!m.words.length) list.replaceChildren(h('div', { class: 'sub center' }, 'No words yet. Start the chain!'));
       if (m.count !== lastCount) { lastCount = m.count; input.value = ''; pending = null; err.textContent = ''; }
       if (myTurn && lastTurn !== true) setTimeout(() => { if (document.activeElement?.tagName !== 'INPUT') input.focus({ preventScroll: true }); }, 50);
       lastTurn = myTurn;
       bar.set(m.deadline ? () => (m.deadline - srvNow()) / m.limitMs : null);
-      giveUp.hidden = st.phase !== 'playing';
+      giveUp.hidden = st.phase !== 'playing' || out;
       // hints: 2 per game, only on your own turn; the hint text is private to you (the server never sends it to your friend)
       const left = m.hintsLeft ?? 0;
       hintLbl.textContent = `Hint (${left} left)`;
@@ -199,6 +226,8 @@ export function createGames(ctx) {
     const knot = h('div', { class: 'knot' }, icon('tug'));
     const rope = h('div', { class: 'rope', role: 'img', 'aria-label': 'Tug of war rope' }, h('div', { class: 'ropeline' }), h('div', { class: 'mid' }), knot);
     const myAv = h('div', { class: 'ropeav me' }), oppAv = h('div', { class: 'ropeav opp' });
+    const bars = h('div', { class: 'tugbars', hidden: true, role: 'img', 'aria-label': 'Tap counts' }); // 3 or 4 players: one bar each instead of the rope
+    const ropeWrap = h('div', { class: 'ropewrap' }, myAv, rope, oppAv);
     const big = h('div', { class: 'tugbig', 'aria-live': 'polite' });
     const sub = h('div', { class: 'tugsub sub' });
     const bar = timerBar();
@@ -227,7 +256,7 @@ export function createGames(ctx) {
     document.addEventListener('keydown', keyHandler);
     const el = h('div', { class: 'stack game tug' }, st0.el, turnbar,
       h('div', { class: 'card tugcard' },
-        h('div', { class: 'ropewrap' }, myAv, rope, oppAv), big, sub, bar.el),
+        ropeWrap, bars, big, sub, bar.el),
       btn);
     every(el, 100, () => { // flush taps in small batches: the server caps the rate, we just keep messages few
       if (pendingTaps > 0 && active()) { const n = Math.min(pendingTaps, 12); pendingTaps -= n; send({ t: 'mg', a: 'taps', n }); }
@@ -255,13 +284,26 @@ export function createGames(ctx) {
     }
     show('game', el, (st) => {
       const m = st.mini;
-      const myPos = st.seat === 0 ? m.pos : -m.pos;
-      knot.style.left = `${50 - (myPos / m.winPos) * 46}%`;
+      const n = st.players.length;
+      ropeWrap.hidden = n > 2;
+      bars.hidden = n <= 2;
+      if (n === 2) {
+        bars.replaceChildren();
+        const myPos = st.seat === 0 ? m.pos : -m.pos;
+        knot.style.left = `${50 - (myPos / m.winPos) * 46}%`;
+        myAv.replaceChildren(avatar(st.players[st.seat].avatar, 34));
+        oppAv.replaceChildren(avatar(st.players[1 - st.seat].avatar, 34));
+      } else {
+        const scale = Math.max(m.winPos, ...m.taps);
+        bars.replaceChildren(...st.players.map((p, i) => h('div', { class: `tugbar s${i}${i === st.seat ? ' me' : ''}` },
+          avatar(p.avatar, 26),
+          h('div', { class: 'tbtrack' }, h('i', { style: `width:${Math.min(100, (m.taps[i] / scale) * 100)}%` })),
+          h('b', {}, String(m.taps[i])),
+          h('span', { class: `lead ${m.lead[i] > 0 ? 'ok' : 'sub'}` }, m.lead[i] > 0 ? `+${m.lead[i]}` : String(m.lead[i])))));
+      }
       st0.update(st, null);
-      myAv.replaceChildren(avatar(st.players[st.seat].avatar, 34));
-      oppAv.replaceChildren(avatar(st.players[1 - st.seat].avatar, 34));
       if (m.round !== lastRound) { lastRound = m.round; mine = 0; pendingTaps = 0; count.textContent = '0'; lastBeep = null; }
-      turnbar.textContent = `Round ${m.round} of ${m.rounds}  -  first to ${m.firstTo} wins`;
+      turnbar.textContent = `Round ${m.round} of ${m.rounds}  -  first to ${m.firstTo} wins${st.players.length > 2 ? `  -  get ${m.winPos} taps ahead of the best` : ''}`;
       const now = srvNow();
       if (now < m.startAt && m.last) {
         const w = m.last.winner;
@@ -280,6 +322,7 @@ export function createGames(ctx) {
     const reveal = h('div', { class: 'drawreveal', hidden: true });
     const turnbar = h('div', { class: 'turnbar' });
     const shape = h('div', { class: 'dshape', 'aria-label': 'Word shape' });
+    const catLine = h('div', { class: 'catline' });
     const bar = timerBar();
     const tools = h('div', { class: 'drawtools' });
     const guessBox = h('form', { class: 'guessform' });
@@ -394,7 +437,7 @@ export function createGames(ctx) {
 
     const el = h('div', { class: 'stack game draw' }, st0.el, turnbar,
       h('div', { class: 'canvaswrap' }, canvas, reveal),
-      h('div', { class: 'drawinfo' }, shape, bar.el), hintLine, hintReq, tools, guessBox, hintAsk, wrong);
+      h('div', { class: 'drawinfo' }, catLine, shape, bar.el), hintLine, hintReq, tools, guessBox, hintAsk, wrong);
     let lastStage = null;
     show('game', el, (st) => {
       const m = st.mini;
@@ -414,14 +457,16 @@ export function createGames(ctx) {
       tools.hidden = !(drawer && drawing);
       skipBtn.disabled = m.skipUsed;
       guessBox.hidden = drawer || !drawing;
-      wrong.replaceChildren(...m.guesses.slice(-6).map((g) => h('span', { class: 'chip' }, g.text)));
+      wrong.replaceChildren(...m.guesses.slice(-6).map((g) => h('span', { class: 'chip' }, st.players.length > 2 ? `${nick(st, g.seat)}: ${g.text}` : g.text)));
       wrong.hidden = !m.guesses.length || m.stage === 'reveal';
       const hs = m.hint?.status || 'none';
+      catLine.textContent = m.category ? `${m.hard ? '🔥 Hard' : 'Medium'}  ·  ${m.category}` : '';
+      catLine.className = `catline${m.hard ? ' hard' : ''}`;
       hintAsk.hidden = drawer || !drawing;
       hintAsk.disabled = hs !== 'none';
-      hintAskLbl.textContent = hs === 'none' ? `Ask for a hint (-${m.hintPenalty ?? 20} pts)` : hs === 'asked' ? 'Hint requested… waiting' : 'Hint used';
+      hintAskLbl.textContent = hs === 'none' ? `Ask for a hint (-${m.hintPenalty ?? 20} pts)` : hs === 'asked' ? (m.hint.by === st.seat ? 'Hint requested… waiting' : `${nick(st, m.hint.by)} asked for a hint`) : 'Hint used';
       hintReq.hidden = !(drawer && drawing && hs === 'asked');
-      hintWho.textContent = `${st.players[1 - st.seat].nickname} wants a hint. What will you give?`;
+      hintWho.textContent = `${m.hint?.by != null ? nick(st, m.hint.by) : 'Somebody'} wants a hint. What will you give?`;
       hintLine.hidden = !(drawing && hs === 'given');
       if (!hintLine.hidden) {
         hintLine.replaceChildren(h('span', { class: 'sub' }, 'Hint'),
@@ -432,7 +477,7 @@ export function createGames(ctx) {
       if (!reveal.hidden) {
         const gain = m.last.gain[st.seat];
         reveal.replaceChildren(
-          h('div', { class: 'sub' }, m.last.solved ? 'Guessed it!' : 'Time is up'),
+          h('div', { class: 'sub' }, m.last.solved ? (m.last.by === st.seat ? 'You guessed it!' : `${nick(st, m.last.by)} guessed it!`) : 'Time is up'),
           h('div', { class: 'revword' }, String(m.last.word).toUpperCase()),
           h('div', { class: gain ? 'ok' : 'sub' }, gain ? `+${gain} points for you` : 'No points this round'));
       }
@@ -446,12 +491,18 @@ export function createGames(ctx) {
 
   // ---------------------------------------------------------------- Tic-Tac-Toe
   function screenTicTacToe() {
-    const mark = (v) => (v === 1 ? 'X' : v === 2 ? 'O' : '');
-    const cells = Array.from({ length: 9 }, (_, i) => h('button', { class: 'tcell', type: 'button', 'aria-label': `Square ${i + 1}`, onclick: () => place(i) }));
-    const board = h('div', { class: 'tttboard', role: 'group', 'aria-label': 'Tic-tac-toe board' }, ...cells);
+    let cells = [], dims = '';
+    const board = h('div', { class: 'tttboard', role: 'group', 'aria-label': 'Tic-tac-toe board' });
     const turnbar = h('div', { class: 'turnbar' });
     const roundLine = h('div', { class: 'sub center' });
-    const st0 = strip((seat, st) => [h('span', { class: `tmark m${seat}` }, seat === 0 ? 'X' : 'O'), h('span', {}, ' Rounds '), pips(st.mini.wins[seat])]);
+    const st0 = strip((seat, st) => [h('span', { class: `tmark m${seat}` }, MARKS[seat]), h('span', {}, ' Rounds '), st.mini.firstTo < 10 ? pips(st.mini.wins[seat]) : h('b', {}, String(st.mini.wins[seat]))]);
+    function build(C, R) { // 3x3, 4x4 or 5x5 depending on the number of players
+      dims = `${C}x${R}`;
+      board.style.setProperty('--tcols', String(C));
+      board.className = `tttboard c${C}`;
+      cells = Array.from({ length: C * R }, (_, i) => h('button', { class: 'tcell', type: 'button', 'aria-label': `Square ${i + 1}`, onclick: () => place(i) }));
+      board.replaceChildren(...cells);
+    }
     function place(i) {
       const st = S.st, m = st?.mini;
       if (!st || st.phase !== 'playing' || m.stage !== 'play' || st.turn !== st.seat || m.board[i] !== 0) return;
@@ -461,43 +512,48 @@ export function createGames(ctx) {
     const el = h('div', { class: 'stack game ttt' }, st0.el, turnbar, board, roundLine);
     show('game', el, (st) => {
       const m = st.mini;
+      if (dims !== `${m.cols}x${m.rows}`) build(m.cols, m.rows);
       const playing = st.phase === 'playing' && m.stage === 'play';
       const myTurn = playing && st.turn === st.seat;
-      const opp = st.players[1 - st.seat].nickname;
       st0.update(st, playing ? st.turn : null);
       const win = new Set(m.win || []);
       cells.forEach((c, i) => {
         const v = m.board[i], was = c.dataset.v;
         c.dataset.v = String(v);
-        c.textContent = mark(v);
+        c.textContent = v ? MARKS[v - 1] : '';
         c.className = `tcell${v ? ` x${v}` : ''}${win.has(i) ? ' win' : ''}${v && was !== String(v) && was !== undefined ? ' pop' : ''}`;
         c.disabled = !myTurn || v !== 0;
       });
       if (m.stage === 'between') {
         const w = m.last?.winner;
         turnbar.className = `turnbar ${w === st.seat ? 'mine' : 'theirs'}`;
-        turnbar.textContent = `${w === null ? 'This round is a draw.' : w === st.seat ? 'You won the round!' : `${opp} won the round.`} Next round starting…`;
+        turnbar.textContent = `${w === null ? 'This round is a draw.' : w === st.seat ? 'You won the round!' : `${nick(st, w)} won the round.`} Next round starting…`;
       } else {
         turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
-        turnbar.textContent = myTurn ? `Your turn - place your ${st.seat === 0 ? 'X' : 'O'}` : `Waiting for ${opp}…`;
+        turnbar.textContent = myTurn ? `Your turn - place your ${MARKS[st.seat]}` : `Waiting for ${turnName(st)}…`;
       }
-      roundLine.textContent = `You are ${st.seat === 0 ? 'X' : 'O'}  -  Round ${m.round} of ${m.rounds}  -  first to ${m.firstTo} wins`;
+      roundLine.textContent = `You are ${MARKS[st.seat]}  -  Round ${m.round} of ${m.rounds}  -  ${m.firstTo < 10 ? `first to ${m.firstTo} wins` : 'most rounds won wins'}`;
     });
   }
 
   // ---------------------------------------------------------------- Minesweeper Duel
   function screenMines() {
-    const COLS = 6, ROWS = 6;
-    const refs = Array.from({ length: COLS * ROWS }, (_, i) => {
-      const em = h('span', { class: 'mem' }), nm = h('span', { class: 'mnm' }), num = h('span', { class: 'mnum' });
-      const btn = h('button', { class: 'mcell closed', type: 'button', 'aria-label': `Box ${i + 1}`, onclick: () => openBox(i) }, em, nm, num);
-      return { btn, em, nm, num };
-    });
-    const board = h('div', { class: 'minesboard', role: 'group', 'aria-label': 'Minesweeper boxes' }, ...refs.map((r) => r.btn));
+    let refs = [], dims = '';
+    const board = h('div', { class: 'minesboard', role: 'group', 'aria-label': 'Minesweeper boxes' });
     const turnbar = h('div', { class: 'turnbar' });
     const info = h('div', { class: 'minesinfo', role: 'status' });
     const legend = h('div', { class: 'sub center' });
     const st0 = strip((seat, st) => [h('span', { class: `disc p${seat}` }), h('span', {}, `${st.mini.cells.filter((c) => c && !c.b && c.by === seat).length} safe boxes`)]);
+    function build(C, R) { // 6x6, 7x6 or 8x6 depending on the number of players
+      dims = `${C}x${R}`;
+      board.style.setProperty('--mcols', String(C));
+      refs = Array.from({ length: C * R }, (_, i) => {
+        const em = h('span', { class: 'mem' }), nm = h('span', { class: 'mnm' }), num = h('span', { class: 'mnum' });
+        const btn = h('button', { class: 'mcell closed', type: 'button', 'aria-label': `Box ${i + 1}`, onclick: () => openBox(i) }, em, nm, num);
+        return { btn, em, nm, num };
+      });
+      board.replaceChildren(...refs.map((r) => r.btn));
+    }
     function openBox(i) {
       const st = S.st, m = st?.mini;
       if (!st || st.phase !== 'playing' || st.turn !== st.seat || m.cells[i]) return;
@@ -507,14 +563,16 @@ export function createGames(ctx) {
     const el = h('div', { class: 'stack game mines' }, st0.el, turnbar, board, info, legend);
     show('game', el, (st) => {
       const m = st.mini;
+      if (dims !== `${m.cols}x${m.rows}`) build(m.cols, m.rows);
+      const out = !!m.out?.[st.seat];
       const myTurn = st.phase === 'playing' && st.turn === st.seat;
       st0.update(st, st.phase === 'playing' ? st.turn : null);
       turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
-      turnbar.textContent = myTurn ? 'Your turn - open a box!' : `Waiting for ${st.players[1 - st.seat].nickname}…`;
+      turnbar.textContent = out ? 'You hit a bomb and are out. Watch the others!' : myTurn ? 'Your turn - open a box!' : `Waiting for ${turnName(st)}…`;
       m.cells.forEach((c, i) => {
         const r = refs[i];
         if (!c) { r.btn.className = 'mcell closed'; r.em.textContent = '📦'; r.nm.textContent = ''; r.num.textContent = ''; r.btn.disabled = !myTurn; return; }
-        r.btn.className = `mcell open${c.b ? ' bomb' : ''}${c.shown ? ' shown' : ''}${c.by === 0 ? ' by0' : c.by === 1 ? ' by1' : ''}${i === m.last ? ' last' : ''}`;
+        r.btn.className = `mcell open${c.b ? ' bomb' : ''}${c.shown ? ' shown' : ''}${c.by >= 0 && c.by != null ? ` by${c.by}` : ''}${i === m.last ? ' last' : ''}`;
         r.em.textContent = c.e;
         r.nm.textContent = c.t;
         r.num.textContent = !c.b && c.n ? String(c.n) : '';
@@ -522,7 +580,7 @@ export function createGames(ctx) {
         r.btn.disabled = true;
       });
       const lc = m.last != null ? m.cells[m.last] : null;
-      info.textContent = lc ? `${lc.e} ${lc.t}: ${lc.b ? 'BOMB!' : lc.n ? `${lc.n} bomb${lc.n > 1 ? 's' : ''} hiding next to it` : 'no bombs next to it'}` : 'The first box is always safe.';
+      info.textContent = lc ? `${nick(st, lc.by)}: ${lc.e} ${lc.t} - ${lc.b ? 'BOMB!' : lc.n ? `${lc.n} bomb${lc.n > 1 ? 's' : ''} hiding next to it` : 'no bombs next to it'}` : 'The first box is always safe.';
       legend.textContent = `${m.opened} of ${m.safe} safe boxes open  -  ${m.bombs} bombs hiding  -  a number = bombs around that box`;
     });
   }
@@ -569,7 +627,7 @@ export function createGames(ctx) {
       shape.replaceChildren(...[...(m.answer || m.shape)].map((ch) => (ch === ' ' ? h('span', { class: 'gap' }) : h('span', { class: `slot${ch === '_' ? '' : ' fill'}` }, ch === '_' ? '' : ch.toUpperCase()))));
       clue.textContent = m.stage === 'reveal' ? '' : m.clue ? `Clue: ${m.clue}` : 'A written clue appears in a few seconds…';
       input.disabled = !asking; btn.disabled = !asking;
-      wrong.replaceChildren(...m.wrong.slice(-6).map((g) => h('span', { class: 'chip' }, `${g.seat === st.seat ? 'You' : st.players[g.seat].nickname}: ${g.text}`)));
+      wrong.replaceChildren(...m.wrong.slice(-6).map((g) => h('span', { class: 'chip' }, `${g.seat === st.seat ? 'You' : nick(st, g.seat)}: ${g.text}`)));
       wrong.hidden = !m.wrong.length || m.stage === 'reveal';
       reveal.hidden = m.stage !== 'reveal' || !m.last;
       if (!reveal.hidden) {
@@ -584,36 +642,214 @@ export function createGames(ctx) {
     });
   }
 
+  // ---------------------------------------------------------------- Memory Match
+  function screenMemory() {
+    let refs = [], dims = '';
+    const board = h('div', { class: 'memboard', role: 'group', 'aria-label': 'Memory cards' });
+    const turnbar = h('div', { class: 'turnbar' });
+    const info = h('div', { class: 'sub center' });
+    const st0 = strip((seat, st) => [h('span', { class: `disc p${seat}` }), h('span', {}, `${st.mini.scores[seat]} pairs`)]);
+    function build(C, R) { // 4x4, 5x4 or 6x4 cards depending on the number of players
+      dims = `${C}x${R}`;
+      board.style.setProperty('--memcols', String(C));
+      refs = Array.from({ length: C * R }, (_, i) => {
+        const face = h('span', { class: 'mface' });
+        const btn = h('button', { class: 'mcard down', type: 'button', 'aria-label': `Card ${i + 1}`, onclick: () => flip(i) }, face);
+        return { btn, face };
+      });
+      board.replaceChildren(...refs.map((r) => r.btn));
+    }
+    function flip(i) {
+      const st = S.st, m = st?.mini;
+      if (!st || st.phase !== 'playing' || st.turn !== st.seat || m.stage !== 'pick' || m.cells[i]) return;
+      sfx.drop();
+      mg('flip', { cell: i });
+    }
+    const el = h('div', { class: 'stack game memory' }, st0.el, turnbar, board, info);
+    show('game', el, (st) => {
+      const m = st.mini;
+      if (dims !== `${m.cols}x${m.rows}`) build(m.cols, m.rows);
+      const myTurn = st.phase === 'playing' && st.turn === st.seat && m.stage === 'pick';
+      st0.update(st, st.phase === 'playing' ? st.turn : null);
+      turnbar.className = `turnbar ${myTurn ? 'mine' : 'theirs'}`;
+      turnbar.textContent = m.stage === 'hide' ? 'No match… the cards turn back' : myTurn ? 'Your turn - flip a card!' : `Waiting for ${turnName(st)}…`;
+      m.cells.forEach((c, i) => {
+        const r = refs[i];
+        const was = r.btn.dataset.s;
+        const now = c ? (c.up ? 'up' : `m${c.by}`) : 'down';
+        r.btn.dataset.s = now;
+        r.face.textContent = c ? c.e : '❓';
+        r.btn.className = `mcard ${c ? (c.up ? 'up' : `found by${c.by}`) : 'down'}${was && was !== now && c ? ' flipin' : ''}`;
+        r.btn.disabled = !myTurn || !!c;
+      });
+      info.textContent = `${m.found} of ${m.pairs} pairs found`;
+    });
+  }
+
+  // ---------------------------------------------------------------- Word Scramble
+  function screenScramble() {
+    const roundLine = h('div', { class: 'sub' });
+    const tiles = h('div', { class: 'scrtiles', 'aria-live': 'polite' });
+    const count = h('div', { class: 'quizcount', hidden: true });
+    const catLine = h('div', { class: 'catline' });
+    const clue = h('div', { class: 'quizclue sub' });
+    const bar = timerBar();
+    const reveal = h('div', { class: 'quizreveal', hidden: true });
+    const wrong = h('div', { class: 'wrongchips', 'aria-label': 'Wrong answers' });
+    const input = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'send', placeholder: 'Type the word…', 'aria-label': 'Your answer', maxlength: 20 });
+    const btn = h('button', { class: 'btn primary', type: 'submit' }, icon('send'), 'Answer');
+    const form = h('form', { class: 'guessform' }, input, btn);
+    form.onsubmit = (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; if (send({ t: 'mg', a: 'answer', text: t })) input.value = ''; input.focus({ preventScroll: true }); };
+    const st0 = strip((seat, st) => [h('span', {}, 'Points '), h('b', {}, String(st.mini.scores[seat]))]);
+    let lastRound = 0, lastBeep = null, lastFocus = 0;
+    const paintStart = () => { // the letters stay hidden until the 3-2-1 is over; the server ignores early answers anyway
+      const m = S.st?.mini;
+      if (!m || S.st.phase !== 'playing') return;
+      const left = m.startAt - srvNow();
+      const wait = m.stage === 'ask' && left > 0;
+      tiles.replaceChildren(...[...(wait ? '?'.repeat(m.length) : m.letters)].map((ch) => h('span', { class: 'scrtile' }, ch)));
+      count.hidden = !(wait && m.round === 1);
+      if (!count.hidden) {
+        const n = Math.ceil(left / 1000);
+        count.textContent = String(n);
+        if (lastBeep !== n) { lastBeep = n; sfx.tick(); }
+      }
+    };
+    every(roundLine, 100, paintStart);
+    const el = h('div', { class: 'stack game quiz' }, st0.el,
+      h('div', { class: 'card quizcard' }, roundLine, catLine, tiles, clue, bar.el, reveal, count),
+      form, wrong);
+    show('game', el, (st) => {
+      const m = st.mini;
+      const asking = m.stage === 'ask' && st.phase === 'playing';
+      st0.update(st, null);
+      if (m.round !== lastRound) { lastRound = m.round; input.value = ''; lastBeep = null; }
+      roundLine.textContent = `Word ${m.round} of ${m.rounds}`;
+      catLine.textContent = `Category: ${m.category}  ·  ${m.length} letters`;
+      clue.textContent = m.stage === 'reveal' ? '' : m.hint ? `It starts with ${m.hint}` : 'The first letter appears in a few seconds…';
+      input.disabled = !asking; btn.disabled = !asking;
+      wrong.replaceChildren(...m.wrong.slice(-6).map((g) => h('span', { class: 'chip' }, `${g.seat === st.seat ? 'You' : nick(st, g.seat)}: ${g.text}`)));
+      wrong.hidden = !m.wrong.length || m.stage === 'reveal';
+      reveal.hidden = m.stage !== 'reveal' || !m.last;
+      if (!reveal.hidden) {
+        const w = m.last.winner;
+        reveal.replaceChildren(
+          h('div', { class: w === st.seat ? 'ok' : 'sub' }, w === null ? 'Time is up!' : w === st.seat ? 'You got it first! +1' : `${st.players[w].nickname} got it first.`),
+          h('div', { class: 'revword' }, String(m.last.word).toUpperCase()));
+      }
+      bar.set(asking && srvNow() >= m.startAt ? () => (m.endAt - srvNow()) / m.roundMs : null);
+      paintStart();
+      if (asking && m.round !== lastFocus) { lastFocus = m.round; setTimeout(() => { if (!input.disabled && document.activeElement?.tagName !== 'INPUT') input.focus({ preventScroll: true }); }, 80); }
+    });
+  }
+
+  // ---------------------------------------------------------------- Emoji Charades
+  function screenCharades() {
+    const turnbar = h('div', { class: 'turnbar' });
+    const catLine = h('div', { class: 'catline' });
+    const shape = h('div', { class: 'dshape', 'aria-label': 'Phrase shape' });
+    const bar = timerBar();
+    const board = h('div', { class: 'emojiboard', role: 'img', 'aria-label': 'Emoji clue', 'aria-live': 'polite' });
+    const palette = h('div', { class: 'emojipalette', hidden: true, role: 'group', 'aria-label': 'Emoji palette' });
+    const undoBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => mg('undo') }, icon('undo'), 'Undo');
+    const clearBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => mg('clear') }, icon('trash'), 'Clear');
+    const skipBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => mg('skip') }, icon('refresh'), 'New phrase');
+    const tools = h('div', { class: 'row wrap', hidden: true }, undoBtn, clearBtn, skipBtn);
+    const reveal = h('div', { class: 'drawreveal', hidden: true });
+    const wrong = h('div', { class: 'wrongchips', 'aria-label': 'Wrong guesses' });
+    const guessInput = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'send', placeholder: 'Type your guess…', 'aria-label': 'Your guess', maxlength: 40 });
+    const guessBtn = h('button', { class: 'btn primary', type: 'submit' }, icon('send'), 'Guess');
+    const guessBox = h('form', { class: 'guessform' }, guessInput, guessBtn);
+    guessBox.onsubmit = (e) => { e.preventDefault(); const t = guessInput.value.trim(); if (!t) return; if (send({ t: 'mg', a: 'guess', text: t })) guessInput.value = ''; };
+    const st0 = strip((seat, st) => [h('span', {}, 'Score '), h('b', {}, String(st.mini.scores[seat])), st.mini.describer === seat ? h('span', { class: 'chip on' }, 'Describing') : '']);
+    let paletteBuilt = false, lastRound = 0, lastFocus = 0;
+    const el = h('div', { class: 'stack game charades' }, st0.el, turnbar,
+      h('div', { class: 'card charcard' }, catLine, shape, board, reveal, bar.el),
+      palette, tools, guessBox, wrong);
+    show('game', el, (st) => {
+      const m = st.mini;
+      const describer = m.describer === st.seat;
+      const playing = m.stage === 'play' && st.phase === 'playing';
+      st0.update(st, playing ? m.describer : null);
+      if (m.round !== lastRound) { lastRound = m.round; guessInput.value = ''; }
+      turnbar.className = `turnbar ${describer ? 'mine' : 'theirs'}`;
+      turnbar.textContent = m.stage === 'reveal' ? 'Round over' : describer ? `Describe it with emoji only: “${m.word}”` : `${nick(st, m.describer)} is describing - guess the phrase!`;
+      catLine.textContent = m.category ? `Category: ${m.category}  ·  ${m.length} letters` : '';
+      shape.replaceChildren(...[...(m.word ? m.word.toUpperCase() : m.shape)].map((ch) => (ch === ' ' ? h('span', { class: 'gap' }) : h('span', { class: `slot${ch === '_' ? '' : ' fill'}` }, ch === '_' ? '' : ch))));
+      board.replaceChildren(...(m.emojis.length ? m.emojis.map((e) => h('span', { class: 'emo' }, e)) : [h('span', { class: 'sub' }, describer ? 'Tap emoji below to build your clue' : 'Waiting for the first emoji…')]));
+      if (describer && m.palette && !paletteBuilt) {
+        paletteBuilt = true;
+        palette.replaceChildren(...m.palette.map((e) => h('button', { class: 'emobtn', type: 'button', 'aria-label': `Add ${e}`, onclick: () => { sfx.drop(); mg('add', { e }); } }, e)));
+      }
+      palette.hidden = !(describer && playing);
+      for (const b of palette.children) b.disabled = m.emojis.length >= m.maxEmojis;
+      tools.hidden = !(describer && playing);
+      skipBtn.disabled = m.skipUsed;
+      guessBox.hidden = describer;
+      guessInput.disabled = !playing; guessBtn.disabled = !playing;
+      wrong.replaceChildren(...m.guesses.slice(-6).map((g) => h('span', { class: 'chip' }, st.players.length > 2 ? `${nick(st, g.seat)}: ${g.text}` : g.text)));
+      wrong.hidden = !m.guesses.length || m.stage === 'reveal';
+      reveal.hidden = m.stage !== 'reveal' || !m.last;
+      if (!reveal.hidden) {
+        reveal.replaceChildren(
+          h('div', { class: 'sub' }, m.last.solved ? (m.last.by === st.seat ? 'You guessed it!' : `${nick(st, m.last.by)} guessed it!`) : 'Time is up'),
+          h('div', { class: 'revword' }, String(m.last.word).toUpperCase()),
+          m.last.gain[st.seat] ? h('div', { class: 'ok' }, `+${m.last.gain[st.seat]} points for you`) : null);
+      }
+      bar.set(playing ? () => (m.endAt - srvNow()) / m.roundMs : null);
+      if (playing && !describer && m.round !== lastFocus) { lastFocus = m.round; setTimeout(() => { if (!guessInput.disabled && document.activeElement?.tagName !== 'INPUT') guessInput.focus({ preventScroll: true }); }, 80); }
+    });
+  }
+
   // ---------------------------------------------------------------- result screen (all mini games)
   function screenMiniResult() {
     const el = h('div', { class: 'stack' });
     show('result', el, (st) => {
-      const me = st.seat, opp = 1 - st.seat, r = st.result, m = st.mini;
+      const me = st.seat, r = st.result, m = st.mini, n = st.players.length;
       const win = r.winner === me, draw = r.winner === null;
+      // every line is a label plus a function that gives the number for a seat
       const rows = {
-        connect4: [['Discs dropped', r.players[me].attempts, r.players[opp].attempts]],
-        chain: [['Words played', r.players[me].correct, r.players[opp].correct]],
-        tug: [['Rounds won', m.wins?.[me], m.wins?.[opp]], ['Total taps', r.players[me].attempts, r.players[opp].attempts]],
-        draw: [['Points', m.scores?.[me], m.scores?.[opp]], ['Guesses made', r.players[me].attempts, r.players[opp].attempts]],
-        mines: [['Boxes opened', r.players[me].attempts, r.players[opp].attempts]],
-        tictactoe: [['Rounds won', m.wins?.[me], m.wins?.[opp]], ['Moves', r.players[me].attempts, r.players[opp].attempts]],
-        quiz: [['Points', m.scores?.[me], m.scores?.[opp]], ['Wrong answers', r.players[me].wrong, r.players[opp].wrong]],
+        connect4: [['Discs dropped', (i) => r.players[i].attempts]],
+        chain: [['Words played', (i) => r.players[i].correct]],
+        tug: [['Rounds won', (i) => m.wins?.[i]], ['Total taps', (i) => r.players[i].attempts]],
+        draw: [['Points', (i) => m.scores?.[i]], ['Guesses made', (i) => r.players[i].attempts]],
+        mines: [['Boxes opened', (i) => r.players[i].attempts]],
+        tictactoe: [['Rounds won', (i) => m.wins?.[i]], ['Moves', (i) => r.players[i].attempts]],
+        quiz: [['Points', (i) => m.scores?.[i]], ['Wrong answers', (i) => r.players[i].wrong]],
+        scramble: [['Points', (i) => m.scores?.[i]], ['Wrong answers', (i) => r.players[i].wrong]],
+        memory: [['Pairs found', (i) => m.scores?.[i]], ['Tries', (i) => r.players[i].attempts]],
+        charades: [['Points', (i) => m.scores?.[i]], ['Guesses made', (i) => r.players[i].attempts]],
       }[st.game] || [];
-      const me_ = st.players[me], opp_ = st.players[opp];
+      const me_ = st.players[me];
+      const others = st.players.filter((_, i) => i !== me);
       const meAgain = me_.playAgain;
+      const wantAgain = st.players.filter((p, i) => i !== me && p.playAgain);
+      const waitingFor = st.players.filter((p) => !p.playAgain);
+      const offline = others.some((p) => !p.connected);
       const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#ff4d7a', '#ff8a4c', '#fbbf24', '#34d399', '#ffffff'][i % 5]};animation-duration:${2.4 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
+      let table = null;
+      if (rows.length && n === 2) {
+        const opp_ = st.players[1 - me];
+        table = h('div', { class: 'card stack' }, h('div', { class: 'cmp' },
+          h('div', { class: 'head' }, avatar(me_.avatar, 40), h('span', {}, 'You')), h('div', {}), h('div', { class: 'head' }, avatar(opp_.avatar, 40), h('span', {}, opp_.nickname)),
+          ...rows.flatMap(([label, f]) => [h('div', { class: 'val' }, String(f(me) ?? 0)), h('div', { class: 'lab' }, label), h('div', { class: 'val' }, String(f(1 - me) ?? 0))])));
+      } else if (rows.length) { // 3 or 4 players: one column per player, the winner first
+        const order = st.players.map((_, i) => i).sort((a, b) => (b === r.winner) - (a === r.winner) || a - b);
+        table = h('div', { class: 'card stack' }, h('div', { class: 'rtable', style: `--n:${n}` },
+          h('div', {}),
+          ...order.map((i) => h('div', { class: `head${i === r.winner ? ' champ' : ''}` }, avatar(st.players[i].avatar, 36), h('span', {}, i === me ? 'You' : st.players[i].nickname))),
+          ...rows.flatMap(([label, f]) => [h('div', { class: 'lab' }, label), ...order.map((i) => h('div', { class: 'val' }, String(f(i) ?? 0)))])));
+      }
       el.replaceChildren(...[
         h('div', { class: `card winner ${win ? 'win' : 'lose'}` }, confetti,
           h('div', { class: 'trophy' }, icon(win ? 'trophy' : draw ? 'users' : 'flag')),
           h('h1', {}, draw ? 'It’s a draw!' : win ? 'You won!' : `${st.players[r.winner].nickname} wins!`),
-          h('div', { class: 'sub' }, `${GAME_META[st.game].name}${r.durationSeconds != null ? ` · ${fmtTime(r.durationSeconds)}` : ''}`),
+          h('div', { class: 'sub' }, `${GAME_META[st.game].name} · ${n} players${r.durationSeconds != null ? ` · ${fmtTime(r.durationSeconds)}` : ''}`),
           r.summary ? h('div', { class: 'sub', style: 'margin-top:6px' }, r.summary) : null),
-        rows.length ? h('div', { class: 'card stack' }, h('div', { class: 'cmp' },
-          h('div', { class: 'head' }, avatar(me_.avatar, 40), h('span', {}, 'You')), h('div', {}), h('div', { class: 'head' }, avatar(opp_.avatar, 40), h('span', {}, opp_.nickname)),
-          ...rows.flatMap(([label, a, b]) => [h('div', { class: 'val' }, String(a ?? 0)), h('div', { class: 'lab' }, label), h('div', { class: 'val' }, String(b ?? 0))]))) : null,
-        opp_.playAgain && !meAgain ? h('div', { class: 'note center' }, `${opp_.nickname} wants a rematch!`) : null,
+        table,
+        wantAgain.length && !meAgain ? h('div', { class: 'note center' }, `${listNames(wantAgain.map((p) => p.nickname))} ${wantAgain.length === 1 ? 'wants' : 'want'} a rematch!`) : null,
         h('div', { class: 'row' },
-          h('button', { class: 'btn primary grow', disabled: meAgain || !opp_.connected, onclick: () => send({ t: 'play_again' }) }, icon('refresh'), meAgain ? `Waiting for ${opp_.nickname}…` : 'Play again'),
+          h('button', { class: 'btn primary grow', disabled: meAgain || offline, onclick: () => send({ t: 'play_again' }) }, icon('refresh'), meAgain ? (n === 2 ? `Waiting for ${others[0].nickname}…` : `Waiting for ${listNames(waitingFor.map((p) => p.nickname))}…`) : 'Play again'),
           h('button', { class: 'btn grow', onclick: () => leaveRoom() }, icon('home'), 'Return home')),
         feedbackCard(me_.nickname)].filter(Boolean));
     });
@@ -624,12 +860,13 @@ export function createGames(ctx) {
     switch (ev.kind) {
       case 'drop': if (st && ev.seat !== st.seat) sfx.drop(); break;
       case 'word': if (st && ev.seat !== st.seat) sfx.correct(); else sfx.hint(); break;
-      case 'timeout': sfx.wrong(); break;
+      case 'timeout': sfx.wrong(); if (st && ev.out) toast(`${ev.seat === st.seat ? 'You ran' : `${nick(st, ev.seat)} ran`} out of time and ${ev.seat === st.seat ? 'are' : 'is'} out!`, 'warn', 3500); break;
+      case 'gave_up': if (st) toast(`${ev.seat === st.seat ? 'You' : nick(st, ev.seat)} gave up and ${ev.seat === st.seat ? 'are' : 'is'} out.`, 'warn', 3000); break;
       case 'round': {
         const w = ev.winner;
         if (w === null) toast('Round tied!', 'warn');
         else if (st && w === st.seat) { sfx.correct(); toast('You won the round!', 'good'); }
-        else { sfx.wrong(); toast('You lost the round.', 'warn'); }
+        else { sfx.wrong(); toast(st && st.players.length > 2 ? `${nick(st, w)} won the round.` : 'You lost the round.', 'warn'); }
         break;
       }
       case 'reveal': (ev.solved ? sfx.correct : sfx.wrong)(); toast(ev.solved ? `Guessed it: ${String(ev.word).toUpperCase()}` : `Time is up! It was ${String(ev.word).toUpperCase()}`, ev.solved ? 'good' : 'warn', 3500); break;
@@ -637,8 +874,11 @@ export function createGames(ctx) {
       case 'round_start': sfx.start(); break;
       case 'skipped': toast('New word picked.', 'good'); break;
       case 'place': if (st && ev.seat !== st.seat) sfx.drop(); break;
+      case 'flip': if (st && ev.seat !== st.seat) sfx.drop(); break;
+      case 'match': if (st) { if (ev.seat === st.seat) { sfx.correct(); toast('A match! Go again.', 'good', 1800); } else toast(`${nick(st, ev.seat)} found a pair.`, 'warn', 1800); } break;
+      case 'nomatch': if (st && ev.seat === st.seat) sfx.wrong(); break;
       case 'open':
-        if (ev.bomb) { sfx.wrong(); toast(`💥 ${ev.name}!`, 'warn', 3500); }
+        if (ev.bomb) { sfx.wrong(); toast(`💥 ${st ? nick(st, ev.seat) : 'Somebody'} opened ${ev.name}!`, 'warn', 3500); }
         else if (st && ev.seat !== st.seat) sfx.drop();
         break;
       case 'qresult':
@@ -649,13 +889,13 @@ export function createGames(ctx) {
         break;
       case 'wrong_answer': if (st && ev.seat !== st.seat) sfx.chat(); break;
       case 'clue': sfx.hint(); break;
-      case 'hint_asked': if (st && ev.seat !== st.seat) { sfx.hint(); toast('Your friend wants a hint!', 'warn', 3500); } break;
+      case 'hint_asked': if (st && st.mini?.drawer === st.seat) { sfx.hint(); toast(`${nick(st, ev.seat)} wants a hint!`, 'warn', 3500); } break;
       case 'hint_given': if (st && ev.seat !== st.seat) { sfx.hint(); toast('Hint received!', 'good'); } break;
-      case 'hint_declined': if (st && ev.seat !== st.seat) toast('Hint not given this time. You can ask again.', 'warn'); break;
-      case 'chain_hint': if (st && ev.seat !== st.seat) toast('Your friend used a hint.', 'warn'); else sfx.hint(); break;
+      case 'hint_declined': if (st && ev.to === st.seat) toast('Hint not given this time. You can ask again.', 'warn'); break;
+      case 'chain_hint': if (st && ev.seat !== st.seat) toast(`${nick(st, ev.seat)} used a hint.`, 'warn'); else sfx.hint(); break;
       default: break;
     }
   }
 
-  return { screens: { tug: screenTug, chain: screenChain, draw: screenDraw, connect4: screenConnect4, mines: screenMines, tictactoe: screenTicTacToe, quiz: screenQuiz }, result: screenMiniResult, onEvent };
+  return { screens: { tug: screenTug, chain: screenChain, draw: screenDraw, connect4: screenConnect4, mines: screenMines, tictactoe: screenTicTacToe, quiz: screenQuiz, memory: screenMemory, scramble: screenScramble, charades: screenCharades }, result: screenMiniResult, onEvent };
 }
