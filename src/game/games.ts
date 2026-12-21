@@ -6,8 +6,8 @@ import type { RoomState } from './engine';
 import { isEnglishWord } from './dictionary';
 import { WORDLE_SECRETS } from './wordle-words';
 
-export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz' | 'memory' | 'scramble' | 'charades' | 'typing' | 'wordle' | 'codequiz' | 'bulls';
-export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls'];
+export type GameId = 'wordduel' | 'tug' | 'chain' | 'draw' | 'connect4' | 'mines' | 'tictactoe' | 'quiz' | 'memory' | 'scramble' | 'charades' | 'typing' | 'wordle' | 'codequiz' | 'bulls' | 'npat' | 'cricket' | 'snakes' | 'ludo';
+export const GAME_IDS: readonly GameId[] = ['wordduel', 'tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls', 'npat', 'cricket', 'snakes', 'ludo'];
 export const isGameId = (v: unknown): v is GameId => typeof v === 'string' && (GAME_IDS as readonly string[]).includes(v);
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
@@ -112,7 +112,22 @@ export interface CodeQuizState {
 export interface BullsState {
   kind: 'bulls'; secret: string; history: { seat: number; guess: string; bulls: number; cows: number }[]; used: number[]; summary: string | null;
 }
-export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState | MemoryState | ScrambleState | CharadesState | TypingState | WordleState | CodeQuizState | BullsState;
+export type MiniState = TugState | ChainState | DrawState | C4State | TttState | MinesState | QuizState | MemoryState | ScrambleState | CharadesState | TypingState | WordleState | CodeQuizState | BullsState | NpatState | CricketState | SnakesState | LudoState;
+export interface NpatState {
+  kind: 'npat'; round: number; scores: number[]; letters: string[]; stage: 'write' | 'vote' | 'result'; endAt: number; resultUntil: number;
+  drafts: string[][]; submitted: boolean[]; votes: Record<string, number[]>; voteDone: boolean[]; last: { gain: number[]; pts: number[][] } | null; summary: string | null;
+}
+export interface CricketState {
+  kind: 'cricket'; inning: number; batter: number; ball: number; scores: number[]; balls: number[]; outs: boolean[]; picks: (number | null)[]; stage: 'pick' | 'reveal'; endAt: number; revealUntil: number;
+  last: { batter: number; picks: number[]; runs: number; out: boolean; ball: number } | null; log: { batter: number; ball: number; runs: number; out: boolean }[]; summary: string | null;
+}
+export interface SnakesState {
+  kind: 'snakes'; pos: number[]; endAt: number; last: { seat: number; dice: number; from: number; to: number; via: 'ladder' | 'snake' | null; stay: boolean } | null; summary: string | null;
+}
+export interface LudoState {
+  kind: 'ludo'; tokens: number[][]; stage: 'roll' | 'move'; dice: number | null; legal: number[]; sixes: number; endAt: number;
+  last: { seat: number; dice: number; token: number | null; captured: { seat: number; token: number }[]; passed: boolean } | null; summary: string | null;
+}
 
 // ---------------------------------------------------------------- helpers
 function finishMini(s: RoomState, winner: number | null, summary: string, now: number): void {
@@ -246,6 +261,24 @@ export function startMini(s: RoomState, now: number, rand: () => number = Math.r
       codeBegin(s, s.mg, now + CODEQUIZ.START_MS, rand);
       break;
     }
+    case 'npat': {
+      s.turn = -1;
+      s.mg = { kind: 'npat', round: 1, scores: zeros(n), letters: shuffle(NPAT.LETTERS.split(''), rand).slice(0, NPAT.ROUNDS), stage: 'write', endAt: 0, resultUntil: 0, drafts: [], submitted: [], votes: {}, voteDone: [], last: null, summary: null };
+      npatBegin(s, s.mg, now);
+      break;
+    }
+    case 'cricket': {
+      s.turn = 0;
+      s.mg = { kind: 'cricket', inning: 0, batter: 0, ball: 0, scores: zeros(n), balls: zeros(n), outs: new Array(n).fill(false), picks: [], stage: 'pick', endAt: 0, revealUntil: 0, last: null, log: [], summary: null };
+      cricketBegin(s, s.mg, now);
+      break;
+    }
+    case 'snakes':
+      s.mg = { kind: 'snakes', pos: zeros(n), endAt: now + SNAKES.TURN_MS, last: null, summary: null };
+      break;
+    case 'ludo':
+      s.mg = { kind: 'ludo', tokens: Array.from({ length: n }, () => [-1, -1, -1, -1]), stage: 'roll', dice: null, legal: [], sixes: 0, endAt: now + LUDO.TURN_MS, last: null, summary: null };
+      break;
     case 'bulls': {
       const secret = shuffle(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], rand).slice(0, BULLS.LEN).join('');
       s.mg = { kind: 'bulls', secret, history: [], used: zeros(n), summary: null };
@@ -277,6 +310,10 @@ export function miniDeadline(s: RoomState): number | null {
     case 'typing': return m.stage === 'type' ? m.endAt : m.revealUntil;
     case 'wordle': return m.stage === 'play' ? m.endAt : m.revealUntil;
     case 'codequiz': return m.stage === 'ask' ? m.endAt : m.revealUntil;
+    case 'npat': return m.stage === 'result' ? m.resultUntil : m.endAt;
+    case 'cricket': return m.stage === 'pick' ? m.endAt : m.revealUntil;
+    case 'snakes': return m.endAt;
+    case 'ludo': return m.endAt;
     default: return null;
   }
 }
@@ -287,7 +324,7 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
   if (!m || s.game === 'wordduel') return fail('wrong_game', 'This room is not running a mini game.');
   if (typeof msg.a !== 'string') return fail('bad_message', 'Missing action.');
   // late taps / strokes that cross the final result on the wire are harmless: ignore them quietly
-  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open', 'flip', 'add', 'type', 'pick'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
+  if (s.phase === 'finished') return ['taps', 'stroke', 'clear', 'undo', 'answer', 'place', 'open', 'flip', 'add', 'type', 'pick', 'roll', 'move', 'draft', 'submit', 'vote', 'votedone'].includes(msg.a) ? NOTHING : fail('match_over', 'The match is over.');
   if (s.phase !== 'playing') return fail('bad_phase', 'The game has not started.');
   upgradeLegacy(s);
   let r: MiniOutcome | Fail;
@@ -306,6 +343,10 @@ export function miniAction(s: RoomState, seat: number, msg: { a?: unknown; [k: s
     case 'wordle': r = wordleAction(s, m, seat, msg, now); break;
     case 'codequiz': r = codeAction(s, m, seat, msg, now, rand); break;
     case 'bulls': r = bullsAction(s, m, seat, msg, now); break;
+    case 'npat': r = npatAction(s, m, seat, msg, now); break;
+    case 'cricket': r = cricketAction(s, m, seat, msg, now, rand); break;
+    case 'snakes': r = snakesAction(s, m, seat, msg, now, rand); break;
+    case 'ludo': r = ludoAction(s, m, seat, msg, now, rand); break;
   }
   if ('ok' in r) return r;
   if (r.changed || r.light) s.lastActivity = now;
@@ -328,6 +369,10 @@ export function miniTick(s: RoomState, now: number, rand: () => number = Math.ra
     case 'typing': return typingTick(s, m, now);
     case 'wordle': return wordleTick(s, m, now);
     case 'codequiz': return codeTick(s, m, now, rand);
+    case 'npat': return npatTick(s, m, now);
+    case 'cricket': return cricketTick(s, m, now, rand);
+    case 'snakes': return snakesTick(s, m, now, rand);
+    case 'ludo': return ludoTick(s, m, now, rand);
     default: return NOTHING;
   }
 }
@@ -1543,6 +1588,287 @@ function bullsAction(s: RoomState, m: BullsState, seat: number, msg: { [k: strin
   return { changed: true, finished: true, events: [{ kind: 'bulls_guess', seat, bulls: r.bulls, cows: r.cows }] };
 }
 
+// ---------------------------------------------------------------- Name Place Animal Thing
+// A letter is shown. Everybody writes a Name, a Place, an Animal and a Thing that start with it, at the same time. When the first player
+// presses STOP the others get 10 seconds. Then everybody can REJECT answers that look fake (a majority of the other players decides).
+// A valid answer nobody else wrote is worth 10 points, the same answer as somebody else 5. 5 rounds, most points wins.
+export const NPAT = { ROUNDS: 5, WRITE_MS: 60_000, GRACE_MS: 10_000, VOTE_MS: 30_000, RESULT_MS: 8000, MAX_LEN: 24, LETTERS: 'ABCDEFGHJKLMNPRSTW', CATS: ['Name', 'Place', 'Animal', 'Thing'], UNIQUE: 10, SHARED: 5 };
+const cleanAns = (t: unknown): string => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, NPAT.MAX_LEN) : '');
+const normAns = (t: string): string => t.toLowerCase().replace(/[^a-z]/g, '');
+/** Starts with the letter, at least 2 letters, only letters/spaces/apostrophes/hyphens, not one letter repeated ("mmmm"). */
+export function npatValid(letter: string, ans: string): boolean {
+  const n = normAns(ans);
+  return n.length >= 2 && n[0] === letter.toLowerCase() && /^[a-z' -]+$/i.test(ans) && !/^(.)\1+$/.test(n);
+}
+const npatLetter = (m: NpatState): string => m.letters[m.round - 1];
+const npatKey = (target: number, cat: number): string => `${target}:${cat}`;
+const npatRejected = (m: NpatState, n: number, target: number, cat: number): boolean => (m.votes[npatKey(target, cat)]?.length ?? 0) * 2 > n - 1;
+
+function npatBegin(s: RoomState, m: NpatState, now: number): void {
+  const n = s.players.length;
+  m.stage = 'write';
+  m.endAt = now + NPAT.WRITE_MS;
+  m.resultUntil = 0;
+  m.drafts = Array.from({ length: n }, () => ['', '', '', '']);
+  m.submitted = new Array(n).fill(false);
+  m.votes = {};
+  m.voteDone = new Array(n).fill(false);
+  m.last = null;
+}
+function npatToVote(m: NpatState, now: number): MiniOutcome {
+  m.stage = 'vote';
+  m.endAt = now + NPAT.VOTE_MS;
+  return { changed: true, finished: false, events: [{ kind: 'npat_vote' }] };
+}
+function npatScore(s: RoomState, m: NpatState, now: number): MiniOutcome {
+  const n = s.players.length, letter = npatLetter(m);
+  const pts = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  for (let c = 0; c < 4; c++) {
+    const counts = new Map<string, number>();
+    const ok: (string | null)[] = m.drafts.map((d, i) => (npatValid(letter, d[c]) && !npatRejected(m, n, i, c) ? normAns(d[c]) : null));
+    for (const a of ok) if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
+    ok.forEach((a, i) => { if (a) { pts[i][c] = counts.get(a) === 1 ? NPAT.UNIQUE : NPAT.SHARED; s.players[i].correct++; } });
+  }
+  const gain = pts.map((r) => r.reduce((a, b) => a + b, 0));
+  gain.forEach((g, i) => { m.scores[i] += g; s.players[i].attempts += 4; });
+  m.last = { gain, pts };
+  m.stage = 'result';
+  m.resultUntil = now + NPAT.RESULT_MS;
+  return { changed: true, finished: false, events: [{ kind: 'npat_result' }] };
+}
+
+function npatAction(s: RoomState, m: NpatState, seat: number, msg: { [k: string]: unknown }, now: number): MiniOutcome | Fail {
+  const n = s.players.length;
+  if (m.stage === 'write') {
+    if (now >= m.endAt) return npatTick(s, m, now);
+    if (msg.a === 'draft' || msg.a === 'submit') {
+      if (m.submitted[seat]) return NOTHING;
+      if (!Array.isArray(msg.answers) || msg.answers.length !== 4) return fail('invalid_answers', 'Fill the four boxes.');
+      m.drafts[seat] = msg.answers.map(cleanAns);
+      if (msg.a === 'draft') return NOTHING; // saved quietly, nothing to broadcast (others never see drafts)
+      m.submitted[seat] = true;
+      if (m.submitted.every(Boolean)) return npatToVote(m, now);
+      if (m.submitted.filter(Boolean).length === 1) m.endAt = Math.min(m.endAt, now + NPAT.GRACE_MS); // STOP! the others have 10 seconds left
+      return { changed: true, finished: false, events: [{ kind: 'npat_stop', seat }] };
+    }
+    return fail('unknown_action', 'Unknown action.');
+  }
+  if (m.stage === 'vote') {
+    if (now >= m.endAt) return npatTick(s, m, now);
+    if (msg.a === 'vote') {
+      const { target, cat, reject } = msg as { target?: unknown; cat?: unknown; reject?: unknown };
+      if (typeof target !== 'number' || !Number.isInteger(target) || target < 0 || target >= n || target === seat) return fail('invalid_vote', 'You can only judge the answers of other players.');
+      if (typeof cat !== 'number' || !Number.isInteger(cat) || cat < 0 || cat > 3) return fail('invalid_vote', 'Unknown box.');
+      const key = npatKey(target, cat);
+      const list = (m.votes[key] ??= []);
+      const has = list.includes(seat);
+      if (reject === true && !has) list.push(seat);
+      else if (reject !== true && has) list.splice(list.indexOf(seat), 1);
+      return { changed: true, finished: false, events: [] };
+    }
+    if (msg.a === 'votedone') {
+      m.voteDone[seat] = true;
+      if (m.voteDone.every(Boolean)) return npatScore(s, m, now);
+      return { changed: true, finished: false, events: [] };
+    }
+    return fail('unknown_action', 'Unknown action.');
+  }
+  return NOTHING;
+}
+
+function npatTick(s: RoomState, m: NpatState, now: number): MiniOutcome {
+  if (m.stage === 'write') return now >= m.endAt ? npatToVote(m, now) : NOTHING;
+  if (m.stage === 'vote') return now >= m.endAt ? npatScore(s, m, now) : NOTHING;
+  if (now < m.resultUntil) return NOTHING;
+  if (m.round >= NPAT.ROUNDS) {
+    const w = topSeat(m.scores);
+    const sorted = sortedDesc(m.scores);
+    finishMini(s, w, w === null ? `A tie at ${sorted[0]} points each!` : s.players.length === 2 ? `${s.players[w].nickname} wins ${sorted[0]} to ${sorted[1]}!` : `${s.players[w].nickname} wins with ${sorted[0]} points!`, now);
+    return { changed: true, finished: true, events: [] };
+  }
+  m.round++;
+  npatBegin(s, m, now);
+  return { changed: true, finished: false, events: [{ kind: 'round_start' }] };
+}
+
+// ---------------------------------------------------------------- Hand Cricket
+// Everybody shows a number from 1 to 6 at the same time. The batter scores the number they showed, unless ANY other player showed the same
+// number: then the batter is OUT. Everybody bats once (until out, or 12 balls); the highest score wins.
+export const CRICKET = { MAX_BALLS: 12, PICK_MS: 12_000, REVEAL_MS: 2600 };
+function cricketBegin(s: RoomState, m: CricketState, now: number): void {
+  m.stage = 'pick';
+  m.endAt = now + CRICKET.PICK_MS;
+  m.revealUntil = 0;
+  m.picks = new Array(s.players.length).fill(null);
+}
+function cricketResolve(s: RoomState, m: CricketState, now: number, rand: () => number): MiniOutcome {
+  const n = s.players.length;
+  const picks = m.picks.map((p) => p ?? 1 + Math.floor(rand() * 6)) as number[]; // somebody did not pick in time: a random number
+  const b = picks[m.batter];
+  const out = picks.some((p, i) => i !== m.batter && p === b);
+  const runs = out ? 0 : b;
+  m.ball++;
+  m.balls[m.batter]++;
+  m.scores[m.batter] += runs;
+  if (out) m.outs[m.batter] = true;
+  m.last = { batter: m.batter, picks, runs, out, ball: m.ball };
+  m.log.push({ batter: m.batter, ball: m.ball, runs, out });
+  if (m.log.length > 30) m.log.shift();
+  m.stage = 'reveal';
+  m.revealUntil = now + CRICKET.REVEAL_MS;
+  void n;
+  return { changed: true, finished: false, events: [{ kind: 'ball', batter: m.batter, runs, out }] };
+}
+function cricketAction(s: RoomState, m: CricketState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (msg.a !== 'pick') return fail('unknown_action', 'Unknown action.');
+  if (m.stage !== 'pick') return NOTHING;
+  if (now >= m.endAt) return cricketTick(s, m, now, rand);
+  const n = msg.n;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 6) return fail('invalid_pick', 'Pick a number from 1 to 6.');
+  if (m.picks[seat] !== null) return fail('already_picked', 'You already picked for this ball.');
+  m.picks[seat] = n;
+  if (m.picks.every((p) => p !== null)) return cricketResolve(s, m, now, rand);
+  return { changed: true, finished: false, events: [] };
+}
+function cricketTick(s: RoomState, m: CricketState, now: number, rand: () => number): MiniOutcome {
+  if (m.stage === 'pick') return now >= m.endAt ? cricketResolve(s, m, now, rand) : NOTHING;
+  if (now < m.revealUntil) return NOTHING;
+  if (m.outs[m.batter] || m.ball >= CRICKET.MAX_BALLS) { // this innings is over
+    if (m.inning + 1 >= s.players.length) {
+      const w = topSeat(m.scores);
+      const sorted = sortedDesc(m.scores);
+      s.players.forEach((p, i) => { p.attempts = m.balls[i]; p.correct = m.scores[i]; });
+      finishMini(s, w, w === null ? `A tie at ${sorted[0]} runs each!` : s.players.length === 2 ? `${s.players[w].nickname} wins by ${sorted[0] - sorted[1]} runs!` : `${s.players[w].nickname} wins with ${sorted[0]} runs!`, now);
+      return { changed: true, finished: true, events: [] };
+    }
+    m.inning++;
+    m.batter = m.inning;
+    m.ball = 0;
+    s.turn = m.batter;
+    s.turnNumber++;
+    cricketBegin(s, m, now);
+    return { changed: true, finished: false, events: [{ kind: 'innings', batter: m.batter }] };
+  }
+  cricketBegin(s, m, now);
+  return { changed: true, finished: false, events: [] };
+}
+
+// ---------------------------------------------------------------- Snakes and Ladders
+export const SNAKES_BOARD: { ladders: Record<number, number>; snakes: Record<number, number> } = {
+  ladders: { 4: 14, 9: 31, 20: 38, 28: 84, 40: 59, 51: 67, 63: 81, 71: 91 },
+  snakes: { 17: 7, 54: 34, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 98: 79 },
+};
+export const SNAKES = { WIN: 100, TURN_MS: 25_000 };
+function snakesRoll(s: RoomState, m: SnakesState, seat: number, now: number, rand: () => number): MiniOutcome {
+  const dice = 1 + Math.floor(rand() * 6);
+  const from = m.pos[seat];
+  let to = from + dice, via: 'ladder' | 'snake' | null = null, stay = false;
+  if (to > SNAKES.WIN) { to = from; stay = true; } // you need the exact number to reach 100
+  else if (SNAKES_BOARD.ladders[to]) { to = SNAKES_BOARD.ladders[to]; via = 'ladder'; }
+  else if (SNAKES_BOARD.snakes[to]) { to = SNAKES_BOARD.snakes[to]; via = 'snake'; }
+  m.pos[seat] = to;
+  m.last = { seat, dice, from, to, via, stay };
+  s.players[seat].attempts++;
+  if (via === 'ladder') s.players[seat].correct++; else if (via === 'snake') s.players[seat].wrong++;
+  const events: MiniEvent[] = [{ kind: 'snakes_roll', seat, dice, via }];
+  if (to === SNAKES.WIN) {
+    finishMini(s, seat, `${s.players[seat].nickname} reached 100!`, now);
+    return { changed: true, finished: true, events };
+  }
+  s.turn = nextSeat(s, seat);
+  s.turnNumber++;
+  m.endAt = now + SNAKES.TURN_MS;
+  return { changed: true, finished: false, events };
+}
+
+// ---------------------------------------------------------------- Ludo
+// 4 tokens each. A 6 brings a token out; move by the dice; land on an opponent (not on a safe star/start square) to send them home;
+// you need the exact number to reach the centre; a 6 gives another roll (three 6s in a row lose the turn). First with 4 tokens home wins.
+// Token progress p: -1 = in the yard, 0..50 = on the 52 square track (0 is your start square), 51..55 = your home column, 56 = home.
+export const LUDO = { TURN_MS: 30_000, STARTS: [0, 26, 13, 39], SAFE: [0, 8, 13, 21, 26, 34, 39, 47], TRACK: 52, HOME: 56 };
+export const ludoCell = (seat: number, p: number): number => (LUDO.STARTS[seat] + p) % LUDO.TRACK; // only for 0 <= p <= 50
+export function ludoLegal(tokens: number[], dice: number): number[] {
+  const out: number[] = [];
+  tokens.forEach((p, i) => { if (p === -1 ? dice === 6 : p + dice <= LUDO.HOME) out.push(i); });
+  return out;
+}
+function ludoNext(s: RoomState, m: LudoState, seat: number, now: number): void {
+  m.stage = 'roll'; m.dice = null; m.legal = []; m.sixes = 0;
+  s.turn = nextSeat(s, seat);
+  s.turnNumber++;
+  m.endAt = now + LUDO.TURN_MS;
+}
+function ludoMove(s: RoomState, m: LudoState, seat: number, token: number, now: number): MiniOutcome {
+  const dice = m.dice as number;
+  const p = m.tokens[seat][token];
+  const np = p === -1 ? 0 : p + dice;
+  m.tokens[seat][token] = np;
+  s.players[seat].attempts++;
+  const captured: { seat: number; token: number }[] = [];
+  if (np <= 50 && !LUDO.SAFE.includes(ludoCell(seat, np))) {
+    const cell = ludoCell(seat, np);
+    m.tokens.forEach((ts, j) => { if (j !== seat) ts.forEach((q, k) => { if (q >= 0 && q <= 50 && ludoCell(j, q) === cell) { ts[k] = -1; captured.push({ seat: j, token: k }); s.players[seat].correct++; s.players[j].wrong++; } }); });
+  }
+  m.last = { seat, dice, token, captured, passed: false };
+  const events: MiniEvent[] = [{ kind: 'ludo_move', seat, dice, token, captured: captured.length }];
+  if (m.tokens[seat].every((q) => q === LUDO.HOME)) {
+    finishMini(s, seat, `${s.players[seat].nickname} brought all 4 tokens home!`, now);
+    return { changed: true, finished: true, events };
+  }
+  if (dice === 6) { m.stage = 'roll'; m.dice = null; m.legal = []; m.endAt = now + LUDO.TURN_MS; } // a six: roll again
+  else ludoNext(s, m, seat, now);
+  return { changed: true, finished: false, events };
+}
+function ludoRoll(s: RoomState, m: LudoState, seat: number, now: number, rand: () => number): MiniOutcome {
+  const dice = 1 + Math.floor(rand() * 6);
+  m.sixes = dice === 6 ? m.sixes + 1 : 0;
+  m.dice = dice;
+  if (m.sixes >= 3) { // three sixes in a row: the turn is lost
+    m.last = { seat, dice, token: null, captured: [], passed: true };
+    ludoNext(s, m, seat, now);
+    return { changed: true, finished: false, events: [{ kind: 'ludo_pass', seat, dice, why: 'sixes' }] };
+  }
+  const legal = ludoLegal(m.tokens[seat], dice);
+  if (legal.length === 0) {
+    m.last = { seat, dice, token: null, captured: [], passed: true };
+    ludoNext(s, m, seat, now);
+    return { changed: true, finished: false, events: [{ kind: 'ludo_pass', seat, dice, why: 'nomove' }] };
+  }
+  if (legal.length === 1) return ludoMove(s, m, seat, legal[0], now); // only one possible move: play it
+  m.stage = 'move';
+  m.legal = legal;
+  m.endAt = now + LUDO.TURN_MS;
+  return { changed: true, finished: false, events: [{ kind: 'ludo_roll', seat, dice }] };
+}
+function ludoAction(s: RoomState, m: LudoState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  if (msg.a === 'roll') {
+    if (m.stage !== 'roll') return fail('move_first', 'Move a token first.');
+    return ludoRoll(s, m, seat, now, rand);
+  }
+  if (msg.a === 'move') {
+    if (m.stage !== 'move') return fail('roll_first', 'Roll the dice first.');
+    const t = msg.token;
+    if (typeof t !== 'number' || !m.legal.includes(t)) return fail('invalid_move', 'That token cannot move.');
+    return ludoMove(s, m, seat, t, now);
+  }
+  return fail('unknown_action', 'Unknown action.');
+}
+function ludoTick(s: RoomState, m: LudoState, now: number, rand: () => number): MiniOutcome {
+  if (now < m.endAt) return NOTHING;
+  if (m.stage === 'roll') return ludoRoll(s, m, s.turn, now, rand); // too slow: the server rolls for you
+  return ludoMove(s, m, s.turn, m.legal[0], now); // too slow: the server plays the first possible move
+}
+
+function snakesAction(s: RoomState, m: SnakesState, seat: number, msg: { [k: string]: unknown }, now: number, rand: () => number): MiniOutcome | Fail {
+  if (msg.a !== 'roll') return fail('unknown_action', 'Unknown action.');
+  if (s.turn !== seat) return fail('not_your_turn', "It's not your turn.");
+  return snakesRoll(s, m, seat, now, rand);
+}
+function snakesTick(s: RoomState, m: SnakesState, now: number, rand: () => number): MiniOutcome {
+  return now >= m.endAt ? snakesRoll(s, m, s.turn, now, rand) : NOTHING; // too slow: the server rolls for you
+}
+
 // ---------------------------------------------------------------- personalised view (never leaks the secret word)
 export function miniView(s: RoomState, seat: number, now: number) {
   const m = s.mg;
@@ -1583,6 +1909,19 @@ export function miniView(s: RoomState, seat: number, now: number) {
         shape: q.name.replace(/[A-Za-z]/g, '_'), answer: reveal ? q.name : null, wrong: m.wrong, last: m.last, serverNow: now,
       };
     }
+    case 'npat': {
+      const n = s.players.length, letter = npatLetter(m);
+      const answers = m.stage === 'write' ? null : m.drafts.map((d, i) => d.map((t, c) => ({ t, ok: npatValid(letter, t), rej: m.votes[npatKey(i, c)]?.length ?? 0, mineRej: !!m.votes[npatKey(i, c)]?.includes(seat), out: npatRejected(m, n, i, c) })));
+      return { ...base, round: m.round, rounds: NPAT.ROUNDS, scores: m.scores, stage: m.stage, endAt: m.endAt, resultUntil: m.resultUntil, letter, cats: NPAT.CATS, submitted: m.submitted,
+        mine: m.drafts[seat] ?? ['', '', '', ''], answers, voteDone: m.voteDone, last: m.last, serverNow: now, writeMs: NPAT.WRITE_MS }; // other players' answers stay hidden until the voting starts
+    }
+    case 'cricket':
+      return { ...base, inning: m.inning, batter: m.batter, ball: m.ball, maxBalls: CRICKET.MAX_BALLS, scores: m.scores, balls: m.balls, outs: m.outs, stage: m.stage, endAt: m.endAt, revealUntil: m.revealUntil,
+        mine: m.picks[seat] ?? null, ready: m.picks.map((p) => p !== null), last: m.last, log: m.log.slice(-12), pickMs: CRICKET.PICK_MS, serverNow: now }; // picks stay secret until everybody has picked
+    case 'snakes':
+      return { ...base, pos: m.pos, last: m.last, endAt: m.endAt, turnMs: SNAKES.TURN_MS, ladders: SNAKES_BOARD.ladders, snakes: SNAKES_BOARD.snakes, win: SNAKES.WIN, serverNow: now };
+    case 'ludo':
+      return { ...base, tokens: m.tokens, stage: m.stage, dice: m.dice, legal: s.turn === seat ? m.legal : [], sixes: m.sixes, endAt: m.endAt, turnMs: LUDO.TURN_MS, last: m.last, starts: LUDO.STARTS, safe: LUDO.SAFE, serverNow: now };
     case 'typing':
       return { ...base, round: m.round, rounds: TYPING.ROUNDS, scores: m.scores, stage: m.stage, startAt: m.startAt, endAt: m.endAt, revealUntil: m.revealUntil, text: typingText(m), pos: m.pos, done: m.doneAt.map((x) => x !== null), order: m.finishOrder, last: m.last, serverNow: now };
     case 'wordle': {

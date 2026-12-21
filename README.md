@@ -116,3 +116,12 @@ Every game works with 2, 3 or 4 players. The host picks the room size when creat
 
 All four work with 2, 3 and 4 players. Add your own typing texts in `TYPING_TEXTS` and quiz questions in `CODE_QUESTIONS` (`src/game/games.ts`).
 
+## Classic timepass games
+
+- **Ludo:** 4 tokens each, a 6 brings a token out, captures send tokens home (not on star squares), a 6 rolls again (three 6s lose the turn), exact number to finish. The server rolls the dice. If a player is too slow (30 s) the server rolls / moves for them.
+- **Name Place Animal Thing:** a letter, four boxes, 60 seconds. When somebody presses STOP the others have 10 seconds. Then everybody can reject fake answers (majority of the others decides). Unique answer 10 points, shared 5. 5 rounds.
+- **Hand Cricket:** everybody picks 1-6 at the same time; the batter is OUT when any other player picked the same number. Everybody bats once (12 balls max).
+- **Snakes & Ladders:** classic 10x10 board with 8 snakes and 8 ladders, exact number needed for 100.
+
+All four work with 2, 3 and 4 players.
+

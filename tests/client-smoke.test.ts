@@ -63,7 +63,7 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   // ---- boot logged out: home screen with all 8 games, then the create form with the player picker
   await import('../public/js/app.js');
   await tick(20);
-  assert.equal(w.document.querySelectorAll('.gamecard').length, 15);
+  assert.equal(w.document.querySelectorAll('.gamecard').length, 19);
   (w.document.querySelector('[data-game="tug"]') as HTMLElement).click();
   await tick();
   const picks = [...w.document.querySelectorAll('.sizechoice')] as HTMLElement[];
@@ -99,7 +99,7 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   assert.match(text(), /0\/4/);
 
   // ---- every mini game, every player count, every seat
-  const games: G.GameId[] = ['tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls'];
+  const games: G.GameId[] = ['tug', 'chain', 'draw', 'connect4', 'mines', 'tictactoe', 'quiz', 'memory', 'scramble', 'charades', 'typing', 'wordle', 'codequiz', 'bulls', 'npat', 'cricket', 'snakes', 'ludo'];
   for (const game of games) for (const n of [2, 3, 4]) {
     const st = room(game, n);
     G.startMini(st, T0, () => 0);
@@ -174,10 +174,42 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   await push(snap(st, 2, T0 + 10));
   assert.equal(w.document.querySelectorAll('.bullsrow').length, 1);
 
+  st = room('ludo', 4); G.startMini(st, T0, () => 0);
+  await push(snap(st, 0, T0 + 10));
+  assert.equal(w.document.querySelectorAll('.ltoken').length, 16, '4 tokens per player');
+  assert.ok(w.document.querySelectorAll('.ludoboard rect').length > 80, 'the board is drawn');
+  const lm = st.mg as G.LudoState;
+  lm.tokens[0] = [5, 51, -1, 56]; lm.stage = 'move'; lm.dice = 3; lm.legal = [0, 1]; // two tokens can move
+  await push(snap(st, 0, T0 + 20));
+  assert.equal(w.document.querySelectorAll('.ltoken.legal').length, 2, 'the tokens that can move glow');
+  await push(snap(st, 1, T0 + 20));
+  assert.equal(w.document.querySelectorAll('.ltoken.legal').length, 0, 'only the player to move can click tokens');
+  st = room('snakes', 3); G.startMini(st, T0, () => 0);
+  (st.mg as G.SnakesState).pos = [14, 0, 99];
+  await push(snap(st, 2, T0 + 10));
+  assert.equal(w.document.querySelectorAll('.snakeboard rect').length, 100);
+  assert.equal(w.document.querySelectorAll('.snakeboard circle').length >= 3, true);
+  st = room('npat', 3); G.startMini(st, T0, () => 0);
+  await push(snap(st, 0, T0 + 10));
+  assert.equal(w.document.querySelectorAll('.npfields input').length, 4);
+  assert.ok(/^[A-Z]$/.test(w.document.querySelector('.npletter')!.textContent ?? ''), 'the round letter');
+  const nm = st.mg as G.NpatState; const L = nm.letters[0].toLowerCase();
+  G.miniAction(st, 0, { a: 'submit', answers: [`${L}ora`, `${L}ine`, `${L}ark`, `${L}ove`] } as any, T0 + 20);
+  G.miniAction(st, 1, { a: 'submit', answers: ['', '', '', ''] } as any, T0 + 21);
+  G.miniAction(st, 2, { a: 'submit', answers: ['', '', '', ''] } as any, T0 + 22);
+  await push(snap(st, 1, T0 + 30));
+  assert.ok(w.document.querySelectorAll('.npplayer').length === 3 && w.document.querySelectorAll('.npreject').length >= 4, 'vote screen with a reject button for the other players answers');
+  st = room('cricket', 4); G.startMini(st, T0, () => 0);
+  await push(snap(st, 2, T0 + 10));
+  assert.equal(w.document.querySelectorAll('.crnum').length, 6);
+  assert.match(text(), /BOWLER/);
+  await push(snap(st, 0, T0 + 10));
+  assert.match(text(), /BATTER/);
+
   // ---- events never throw
   const stEv = room('chain', 3); G.startMini(stEv, T0, () => 0);
   await push(snap(stEv, 0));
-  for (const ev of [{ kind: 'timeout', seat: 1, out: true }, { kind: 'gave_up', seat: 2 }, { kind: 'open', seat: 1, cell: 3, bomb: true, name: 'Load Shedding' }, { kind: 'hint_asked', seat: 1 }, { kind: 'hint_declined', seat: 0, to: 0 }, { kind: 'round', winner: 2 }, { kind: 'qresult', winner: 2, name: 'Chai' }, { kind: 'chain_hint', seat: 2 }, { kind: 'flip', seat: 1, cell: 2 }, { kind: 'match', seat: 1 }, { kind: 'nomatch', seat: 0 }, { kind: 'typed', seat: 2 }, { kind: 'typing_result', order: [2] }, { kind: 'bulls_guess', seat: 1, bulls: 1, cows: 1 }]) {
+  for (const ev of [{ kind: 'timeout', seat: 1, out: true }, { kind: 'gave_up', seat: 2 }, { kind: 'open', seat: 1, cell: 3, bomb: true, name: 'Load Shedding' }, { kind: 'hint_asked', seat: 1 }, { kind: 'hint_declined', seat: 0, to: 0 }, { kind: 'round', winner: 2 }, { kind: 'qresult', winner: 2, name: 'Chai' }, { kind: 'chain_hint', seat: 2 }, { kind: 'flip', seat: 1, cell: 2 }, { kind: 'match', seat: 1 }, { kind: 'nomatch', seat: 0 }, { kind: 'typed', seat: 2 }, { kind: 'typing_result', order: [2] }, { kind: 'bulls_guess', seat: 1, bulls: 1, cows: 1 }, { kind: 'npat_stop', seat: 1 }, { kind: 'npat_vote' }, { kind: 'ball', batter: 1, runs: 6, out: false }, { kind: 'ball', batter: 1, runs: 0, out: true }, { kind: 'innings', batter: 2 }, { kind: 'snakes_roll', seat: 1, dice: 4, via: 'ladder' }, { kind: 'ludo_move', seat: 1, dice: 6, token: 0, captured: 1 }, { kind: 'ludo_pass', seat: 2, dice: 3, why: 'nomove' }]) {
     ws.onmessage({ data: JSON.stringify({ t: 'event', kind: 'mg', ev }) });
   }
 

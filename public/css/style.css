@@ -861,3 +861,52 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .bcode i { display: grid; place-items: center; width: 30px; height: 36px; border-radius: 8px; background: #0b0b0f; border: 1px solid var(--line); font-style: normal; font-size: 20px; font-weight: 950; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .bsc { white-space: nowrap; }
 
+/* ================= Classics: Ludo, Name Place Animal Thing, Hand Cricket, Snakes & Ladders ================= */
+.g-ludo .gcic { background: linear-gradient(135deg, #dc2626, #facc15); box-shadow: 0 3px 0 #7f1d1d, 0 0 18px rgba(250, 204, 21, 0.4); }
+.g-npat .gcic { background: linear-gradient(135deg, #db2777, #fb923c); box-shadow: 0 3px 0 #831843, 0 0 18px rgba(251, 146, 60, 0.4); }
+.g-cricket .gcic { background: linear-gradient(135deg, #15803d, #84cc16); box-shadow: 0 3px 0 #14532d, 0 0 18px rgba(132, 204, 22, 0.4); }
+.g-snakes .gcic { background: linear-gradient(135deg, #0f766e, #a3e635); box-shadow: 0 3px 0 #134e4a, 0 0 18px rgba(163, 230, 53, 0.4); }
+.bigdice { font-size: 64px; line-height: 1; min-width: 70px; text-align: center; }
+.snakeboard, .ludoboard { width: 100%; max-width: 440px; margin: 0 auto; display: block; border-radius: 14px; background: #14111f; border: 1px solid var(--line); }
+.ltoken { cursor: default; }
+.ltoken.legal { cursor: pointer; animation: lpulse 0.8s ease-in-out infinite alternate; }
+@keyframes lpulse { from { transform: scale(1); } to { transform: scale(1.25); } }
+.ltoken.legal { transform-box: fill-box; transform-origin: center; }
+/* Name Place Animal Thing */
+.npletter { font-size: 84px; font-weight: 950; line-height: 1; background: linear-gradient(135deg, #fff, #ff8a4c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.npfields { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.npfields[hidden], .npboard[hidden] { display: none; }
+.npfield { display: grid; gap: 2px; font-size: 12px; font-weight: 800; color: var(--muted); }
+.npfield input { min-height: 44px; font-size: 16px; font-weight: 800; }
+.npboard { display: grid; gap: 8px; }
+.npplayer { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); }
+.npplayer.me { border-color: rgba(255, 138, 76, 0.6); }
+.npplayer .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.npans { position: relative; display: grid; gap: 1px; padding: 6px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); min-height: 52px; }
+.npans .npcat { font-size: 10px; color: var(--muted); font-weight: 800; }
+.npans .npt { font-weight: 900; overflow-wrap: anywhere; }
+.npans small { font-size: 11px; font-weight: 800; color: var(--muted); }
+.npans.empty .npt { color: var(--muted); }
+.npans.bad { background: rgba(225, 29, 72, 0.18); } .npans.bad .npt { text-decoration: line-through; }
+.npans.uniq { background: rgba(52, 211, 153, 0.2); } .npans.shared { background: rgba(251, 191, 36, 0.18); }
+.npreject { position: absolute; top: 4px; right: 4px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.3); border-radius: 8px; padding: 2px 6px; cursor: pointer; font-size: 14px; }
+.npreject.on { background: #e11d48; border-color: #e11d48; }
+.npreject i { font-style: normal; font-size: 11px; margin-left: 3px; font-weight: 900; }
+/* Hand Cricket */
+.crpad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.crnum { aspect-ratio: 1; border-radius: 16px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--card2), var(--card)); color: var(--text); font: inherit; font-size: clamp(22px, 7vw, 34px); font-weight: 950; cursor: pointer; }
+.crnum:hover:not(:disabled) { border-color: #84cc16; transform: translateY(-2px); }
+.crnum:disabled { opacity: 0.5; cursor: default; }
+.crnum.chosen { opacity: 1; background: linear-gradient(135deg, #15803d, #84cc16); border-color: #bef264; }
+.crreveal { display: grid; gap: 8px; padding: 12px; border-radius: 14px; border: 1px dashed var(--line); text-align: center; min-height: 92px; align-content: center; }
+.crreveal.out { border-color: #e11d48; background: rgba(225, 29, 72, 0.12); }
+.crreveal.six { border-color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
+.crnums { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.crpick { display: grid; justify-items: center; gap: 2px; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.crpick b { font-size: 26px; } .crpick small { font-size: 11px; color: var(--muted); }
+.crpick.bat { box-shadow: 0 0 0 2px #84cc16; } .crpick.match { box-shadow: 0 0 0 2px #e11d48; }
+.crresult { font-size: 24px; font-weight: 950; }
+.crlog { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.crball { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 900; }
+.crball.out { background: #e11d48; } .crball.six { background: #f59e0b; color: #000; }
+
