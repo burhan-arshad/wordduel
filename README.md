@@ -1,4 +1,6 @@
-# WordDuel
+# PlayDen
+
+PlayDen is a free place to play real-time games with friends on your phone (2 to 4 players). **WordDuel** is one of the games. (Technical names such as the `wordduel-db` database keep their old name on purpose, so nothing has to be recreated.)
 
 A free, real-time, two-player word guessing duel. Each player secretly picks a word, then they take turns guessing one letter of the other's word. Stuck? Ask your opponent for a hint - **they** decide what to give you. Includes live chat, synchronized shared music, a leaderboard, a feedback form and a secure admin dashboard.
 

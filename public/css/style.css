@@ -1,4 +1,4 @@
-/* WordDuel - black & red, mobile-first game theme */
+/* PlayDen - black & red, mobile-first game theme */
 :root {
   --bg: #08080a;
   --bg2: #101013;
@@ -726,7 +726,7 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .hud.multi .hp.s3 { border-left-color: #34d399; }
 .hud.multi .hp.out { opacity: 0.5; filter: grayscale(0.7); }
 .hud.multi .hp .chip { font-size: 10px; padding: 1px 6px; }
-/* WordDuel ring overview */
+/* WordDuel (the game) ring overview */
 .ring { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ring[hidden] { display: none; }
 .ringitem { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 12px; font-weight: 800; }
@@ -910,3 +910,25 @@ body:has(.game) #app { padding-top: max(8px, env(safe-area-inset-top)); padding-
 .crball { display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 900; }
 .crball.out { background: #e11d48; } .crball.six { background: #f59e0b; color: #000; }
 
+
+/* ================= Phone first ================= */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { overscroll-behavior-y: none; touch-action: manipulation; } /* no pull-to-refresh in the middle of a game, no double-tap zoom */
+input, textarea, select, .invite input { font-size: 16px; } /* iPhones zoom into fields with smaller text */
+/* game buttons must not select text or open the long-press menu when you tap fast */
+.game button, .game [role="button"], .game .ltoken, .tcell, .mcell, .mcard, .c4col, .crnum, .cqopt, .emobtn, .pullbtn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* thumb sized targets (44px is the minimum for fingers) */
+.btn.small, .tabs button, .emobtn { min-height: 44px; }
+.npreject { min-width: 40px; min-height: 36px; }
+.btn.wa { width: 100%; margin-top: 10px; background: linear-gradient(135deg, #128c4a, #25d366); border-color: #25d366; color: #fff; }
+/* the Ludo and Snakes boards must leave room for the dice button on small screens */
+.snakeboard, .ludoboard { max-height: max(300px, calc(100dvh - 360px)); }
+@media (max-width: 420px) {
+  #app { padding-left: 12px; padding-right: 12px; }
+  .players.n4 .pcard { padding: 10px 6px; font-size: 13px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #app { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .logo .tiles { display: none; }
+  .snakeboard, .ludoboard { max-height: calc(100dvh - 150px); }
+}

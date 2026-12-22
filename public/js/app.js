@@ -1,5 +1,6 @@
-// WordDuel client. All game rules live on the server; this file only sends intents and renders what the server says.
+// Client. All game rules live on the server; this file only sends intents and renders what the server says.
 // Secret words are never written to localStorage/sessionStorage. Only the guest token and room code are stored.
+import { BRAND } from './brand.js';
 import { h, icon, ls, toast, fmtTime } from './ui.js';
 import { avatar, AVATAR_NAMES } from './avatars.js';
 import { sfx, setSfxEnabled, isSfxMuted, setSfxMuted } from './sound.js';
@@ -57,9 +58,9 @@ function show(name, el, update) {
 // ---------------------------------------------------------------- navigation
 function logo(sub) {
   return h('div', { class: 'logo' },
-    h('div', { class: 'tiles', 'aria-hidden': 'true' }, ...'WORDDUEL'.split('').map((c) => h('span', {}, c))),
-    h('div', { class: 'mark' }, 'WordDuel'),
-    h('div', { class: 'byline' }, 'by ', h('b', {}, 'Burhan')),
+    h('div', { class: 'tiles', 'aria-hidden': 'true' }, ...BRAND.name.toUpperCase().split('').map((c) => h('span', {}, c))),
+    h('div', { class: 'mark' }, BRAND.name),
+    h('div', { class: 'byline' }, 'by ', h('b', {}, BRAND.by)),
     sub ? h('div', { class: 'tag' }, sub) : null);
 }
 
@@ -214,8 +215,8 @@ async function screenLeaderboard(game = 'wordduel') {
 function screenAbout() {
   show('about', h('div', { class: 'stack' }, backBar('About'),
     h('div', { class: 'card stack' },
-      h('h2', {}, 'WordDuel'),
-      h('p', { class: 'sub' }, 'Free real-time games for 2 to 4 players: WordDuel, Connect Four, Draw & Guess, Tug of War, Word Chain, Minesweeper Duel, Tic-Tac-Toe, Emoji Quiz, Memory Match, Word Scramble, Emoji Charades, Typing Race, Word Guess, Code Quiz, Crack the Code, Ludo, Name Place Animal Thing, Hand Cricket and Snakes & Ladders. Chat and listen to the same music while you play.'),
+      h('h2', {}, BRAND.name),
+      h('p', { class: 'sub' }, `${BRAND.name} is a place to play real-time games with your friends, 2 to 4 players: WordDuel, Connect Four, Draw & Guess, Tug of War, Word Chain, Minesweeper Duel, Tic-Tac-Toe, Emoji Quiz, Memory Match, Word Scramble, Emoji Charades, Typing Race, Word Guess, Code Quiz, Crack the Code, Ludo, Name Place Animal Thing, Hand Cricket and Snakes & Ladders. Chat and listen to the same music while you play.`),
       h('p', { class: 'sub' }, 'No sign-up - just pick a game and share a room link.')),
     h('button', { class: 'btn block', onclick: () => screenCredits() }, icon('heart'), 'Credits')));
 }
@@ -233,13 +234,23 @@ function screenCredits() {
       h('h2', {}, 'Built with'),
       h('p', { class: 'sub' }, 'Cloudflare Workers, Durable Objects and D1. Vanilla JavaScript, no frameworks.'),
       h('h2', {}, 'Music'),
-      h('p', { class: 'sub' }, 'Original instrumental loops generated for WordDuel.'),
+      h('p', { class: 'sub' }, `Original instrumental loops generated for ${BRAND.name}.`),
       h('h2', {}, 'Art'),
       h('p', { class: 'sub' }, 'Avatars and icons are original SVG artwork made for this game.'))));
 }
 
 // ---------------------------------------------------------------- websocket
+// Keep the phone screen on while you are in a room (waiting for your turn must not lock the phone).
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; /* not supported or refused: nothing to do */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.code) keepAwake(true); });
 function enterRoom(code) {
+  keepAwake(true);
   S.chat = []; S.unread = 0; S.st = null; S.lastTurn = null; S.lastMatch = null; S.screenGame = null; S.onDrawMsg = null; $('dock').dataset.built = '';
   S.acked.clear(); S.responding.clear();
   screenLoading('Entering the room…');
@@ -311,6 +322,7 @@ function send(msg) {
 function ping() { if (S.ws?.readyState === 1) S.ws.send(JSON.stringify({ t: 'ping', ts: Date.now() })); }
 
 function leaveRoom(message) {
+  keepAwake(false);
   closeSocket(true);
   S.code = null; S.st = null; S.chat = []; S.unread = 0; S.connected = false; S.retry = 0;
   ls.del('wd_room');
@@ -387,7 +399,7 @@ function notifyTurn() {
   if (document.hidden) {
     clearInterval(titleTimer);
     let on = false;
-    titleTimer = setInterval(() => { on = !on; document.title = on ? '▶ YOUR TURN! - WordDuel' : BASE_TITLE; }, 900);
+    titleTimer = setInterval(() => { on = !on; document.title = on ? `▶ YOUR TURN! - ${BRAND.name}` : BASE_TITLE; }, 900);
   }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearInterval(titleTimer); document.title = BASE_TITLE; } });
@@ -452,20 +464,22 @@ function screenLobby() {
   } });
   const copy = h('button', { class: 'btn icon', 'aria-label': 'Copy invite link', onclick: async () => {
     try {
-      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'WordDuel', text: `Join my ${GAME_META[S.st?.game || 'wordduel'].name} room!`, url: invite.value });
+      if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: BRAND.name, text: `Join my ${GAME_META[S.st?.game || 'wordduel'].name} room on ${BRAND.name}!`, url: invite.value });
       else { await navigator.clipboard.writeText(invite.value); toast('Invite link copied!', 'good'); }
     } catch { invite.select(); toast('Press copy to share the link.', 'warn'); }
   } }, icon('copy'));
+  const wa = h('a', { class: 'btn wa', target: '_blank', rel: 'noopener noreferrer' }, icon('send'), 'Invite on WhatsApp'); // most friends are on WhatsApp
   const el = h('div', { class: 'stack' },
     h('div', { class: 'topbar' },
       h('button', { class: 'btn ghost icon', 'aria-label': 'Leave room', onclick: () => leaveRoom() }, icon('home')),
       h('h2', {}, `Lobby · ${GAME_META[S.st?.game || 'wordduel'].name}`)),
     h('div', { class: 'card roomcode' }, h('div', { class: 'sub' }, 'Room code'), codeEl,
-      h('div', { class: 'invite', style: 'margin-top:10px' }, invite, copy)),
+      h('div', { class: 'invite', style: 'margin-top:10px' }, invite, copy), wa),
     playersEl, status, readyBtn, rulesCard(S.st?.game || 'wordduel'));
   show('lobby', el, (st) => {
     codeEl.textContent = st.code;
     invite.value = `${location.origin}/?room=${st.code}`;
+    wa.href = `https://wa.me/?text=${encodeURIComponent(`Join my ${GAME_META[st.game || 'wordduel'].name} game on ${BRAND.name}! ${invite.value}`)}`;
     playersEl.className = `players n${st.maxPlayers}`;
     playersEl.replaceChildren(...Array.from({ length: st.maxPlayers }, (_, i) => playerCard(st.players[i], i === 0 ? 'Player 1' : `Waiting for player ${i + 1}`)));
     const me = st.players[st.seat];
@@ -826,7 +840,7 @@ function feedbackCard(nickname) {
     else { out.className = 'error'; out.textContent = r.message || 'Could not send. Try again.'; }
     btn.disabled = false;
   } },
-    h('h2', {}, 'Thanks for playing WordDuel!'),
+    h('h2', {}, `Thanks for playing ${BRAND.name}!`),
     h('div', { class: 'sub' }, 'Would you like to suggest any improvement or a new feature?'),
     sel, msg, nick, out, btn);
 }

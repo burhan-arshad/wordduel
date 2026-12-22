@@ -184,7 +184,7 @@ export function joinRoom(s: RoomState, g: Guest, now: number, opts: { allowNew?:
     touch(s, now);
     return { ok: true, seat: existing, rejoined: true };
   }
-  if (opts.allowNew === false) return fail('maintenance', 'WordDuel is in maintenance mode. Only existing players can reconnect.');
+  if (opts.allowNew === false) return fail('maintenance', 'PlayDen is in maintenance mode. Only existing players can reconnect.');
   if (s.players.length >= capacity(s)) return fail('room_full', `This room already has ${NUMBER_WORD[capacity(s)]} players.`);
   if (s.players.some((p) => p.nickname.toLowerCase() === g.nickname.toLowerCase()))
     return fail('nickname_taken', capacity(s) === 2 ? 'Your opponent already uses that nickname. Pick another one.' : 'Another player in this room already uses that nickname. Pick another one.');

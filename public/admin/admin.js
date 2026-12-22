@@ -31,7 +31,7 @@ function renderLogin(msg) {
   });
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, icon('shield'), 'Sign in');
   root.replaceChildren(h('div', { style: 'max-width:420px;margin:8vh auto 0' },
-    h('div', { class: 'logo' }, h('div', { class: 'mark' }, 'WordDuel'), h('div', { class: 'tag' }, 'Admin dashboard')),
+    h('div', { class: 'logo' }, h('div', { class: 'mark' }, 'PlayDen'), h('div', { class: 'tag' }, 'Admin dashboard')),
     h('form', { class: 'card stack', onsubmit: async (e) => {
       e.preventDefault(); btn.disabled = true; err.textContent = '';
       const r = await adm('POST', '/login', { username: u.value, password: p.value });
@@ -45,7 +45,7 @@ function renderShell() {
   const body = h('div', { class: 'stack', id: 'view' });
   const nav = h('div', { class: 'nav', role: 'tablist' }, ...TABS.map(([id, label]) => h('button', { role: 'tab', 'aria-current': id === tab ? 'page' : null, onclick: () => { tab = id; renderShell(); } }, label)));
   root.replaceChildren(h('div', { class: 'stack' },
-    h('div', { class: 'topbar' }, h('h2', {}, 'WordDuel Admin'), h('span', { class: 'sub' }, me),
+    h('div', { class: 'topbar' }, h('h2', {}, 'PlayDen Admin'), h('span', { class: 'sub' }, me),
       h('button', { class: 'btn small', onclick: async () => { await adm('POST', '/logout', {}); me = null; renderLogin(); } }, 'Sign out')),
     nav, body));
   VIEWS[tab](body);

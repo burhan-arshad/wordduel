@@ -64,6 +64,12 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   await import('../public/js/app.js');
   await tick(20);
   assert.equal(w.document.querySelectorAll('.gamecard').length, 19);
+  const brandSrc = readFileSync(join(root, 'public', 'js', 'brand.js'), 'utf8');
+  const brandName = /name: '([^']+)'/.exec(brandSrc)![1], brandBy = /by: '([^']+)'/.exec(brandSrc)![1];
+  assert.equal(w.document.querySelector('.logo .mark')!.textContent, brandName);
+  assert.equal(w.document.querySelector('.logo .byline')!.textContent, `by ${brandBy}`);
+  assert.equal(w.document.querySelectorAll('.logo .tiles span').length, brandName.length, 'the tiles spell the name');
+  assert.match(w.document.querySelector('.devcard')!.textContent ?? '', /Burhan/, 'the credit at the bottom stays as it was');
   (w.document.querySelector('[data-game="tug"]') as HTMLElement).click();
   await tick();
   const picks = [...w.document.querySelectorAll('.sizechoice')] as HTMLElement[];
@@ -91,6 +97,7 @@ test('client screens render for 2, 3 and 4 players (real snapshots, real browser
   s.players.pop(); // only 2 of 3 present
   await push(snap(s, 0));
   assert.match(text(), /Waiting for player 3/);
+  assert.match((w.document.querySelector('a.wa') as HTMLAnchorElement).href, /^https:\/\/wa\.me\/\?text=.*ABC234/, 'WhatsApp invite link with the room link');
   assert.match(text(), /Waiting for 1 more player/);
   assert.equal(w.document.querySelectorAll('.pcard').length, 3);
   s = room('quiz', 4, false);
