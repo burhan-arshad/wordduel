@@ -441,7 +441,7 @@ test('disconnect shows offline to the opponent; reconnect restores everything (e
   assert.equal(((await one(env, 'SELECT COUNT(*) AS n FROM players')) as any).n, 2, 'no duplicate identities');
 });
 
-test('idle rooms are closed by the alarm; unfinished match is recorded as abandoned and never reaches the leaderboard', async (t) => {
+test('idle rooms are closed by the alarm; the unfinished match is recorded as abandoned', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const env = createEnv();
   const { code, p1, p2 } = await startRoom(env);
@@ -453,7 +453,6 @@ test('idle rooms are closed by the alarm; unfinished match is recorded as abando
   assert.equal(p1.ws.closed?.code, 4410);
   assert.equal(((await one(env, 'SELECT status FROM game_matches WHERE room_code = ?1', code)) as any).status, 'abandoned');
   assert.equal(((await one(env, 'SELECT status FROM rooms WHERE code = ?1', code)) as any).status, 'closed');
-  assert.deepEqual((await api(env, 'GET', '/api/leaderboard')).data.rows, []);
   const gone = await api(env, 'POST', '/api/rooms/join', { code, nickname: 'Late', avatar: 'owl' });
   assert.equal(gone.status, 404);
   // storage purged shortly afterwards
@@ -462,9 +461,9 @@ test('idle rooms are closed by the alarm; unfinished match is recorded as abando
   assert.equal(env.storages.get(code)!.size, 0);
 });
 
-// ------------------------------------------------------------------ leaderboard, rematch, feedback
+// ------------------------------------------------------------------ rematch, feedback
 
-test('leaderboard ranks by fewest attempts in wins, then wins, then speed; losses/abandoned handled; rematch works', async (t) => {
+test('rematch needs both players and starts a fresh match; both matches are stored as completed', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const env = createEnv();
   // Match 1: Alice (BANANA) vs Bob (HAPPY); Alice wins by revealing HAPPY (4 distinct letters)
@@ -486,35 +485,7 @@ test('leaderboard ranks by fewest attempts in wins, then wins, then speed; losse
   first = p1.state().turn === 0 ? p1 : p2;
   t.mock.timers.tick(10_000);
   await win(p2, p1, WORDS.BANANA, first); // Bob wins in 3 attempts
-  const rows = (await api(env, 'GET', '/api/leaderboard')).data.rows;
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].nickname, 'Bob', 'best winning attempts = 3 beats Alice\'s 4');
-  assert.deepEqual([rows[0].played, rows[0].wins, rows[0].losses, rows[0].best_attempts, rows[0].win_pct], [2, 1, 1, 3, 50]);
-  assert.deepEqual([rows[1].nickname, rows[1].best_attempts, rows[1].avg_attempts], ['Alice', 4, 4]);
   assert.equal(((await all(env, "SELECT 1 FROM game_matches WHERE room_code = ?1 AND status = 'completed'", code)).length), 2);
-});
-
-test('leaderboard tie-breaks: more wins, then faster win; players without a win sort last; can be disabled', async () => {
-  const env = createEnv();
-  const now = Date.now();
-  const ins = (sql: string, ...b: unknown[]) => env.DB.prepare(sql).bind(...b).run();
-  for (const [id, n] of [['a', 'Ann'], ['b', 'Ben'], ['c', 'Cy'], ['d', 'Di']]) await ins('INSERT INTO players VALUES (?1, ?2, ?3, ?4, ?5, ?5)', id, `h${id}`, n, 'fox', now);
-  let mid = 0;
-  const match = async (win: string, lose: string, wAtt: number, lAtt: number, dur: number) => {
-    const id = `m${++mid}`;
-    await ins("INSERT INTO game_matches (id, room_code, player1_id, player2_id, player1_nickname, player2_nickname, status, winner_id, loser_id, duration_seconds, created_at) VALUES (?1, 'R', ?2, ?3, 'x', 'y', 'completed', ?2, ?3, ?4, ?5)", id, win, lose, dur, now);
-    await ins('INSERT INTO match_statistics (match_id, player_id, seat, attempts, won) VALUES (?1, ?2, 0, ?3, 1)', id, win, wAtt);
-    await ins('INSERT INTO match_statistics (match_id, player_id, seat, attempts, won) VALUES (?1, ?2, 1, ?3, 0)', id, lose, lAtt);
-  };
-  await match('a', 'd', 5, 9, 60);   // Ann best 5, 1 win
-  await match('b', 'd', 5, 9, 40);   // Ben best 5, 1 win, faster
-  await match('b', 'd', 7, 9, 90);   // Ben second win (more wins)
-  await match('c', 'd', 5, 9, 20);   // Cy best 5, 1 win, fastest
-  const rows = (await api(env, 'GET', '/api/leaderboard')).data.rows;
-  assert.deepEqual(rows.map((r: any) => r.nickname), ['Ben', 'Cy', 'Ann', 'Di'], 'same best (5): more wins first (Ben), then faster time (Cy before Ann); Di never won');
-  assert.equal(rows[3].best_attempts, null);
-  await env.DB.prepare("INSERT INTO game_settings VALUES ('leaderboard_enabled', 'false', 0)").run();
-  assert.deepEqual((await api(env, 'GET', '/api/leaderboard')).data, { ok: true, enabled: false, rows: [] });
 });
 
 test('feedback: validated, saved in D1, rate limited', async () => {
@@ -957,12 +928,6 @@ test('connect four end to end: ready starts the match at once, moves are server-
   assert.match(p2.state().result.summary, /connected four/);
   assert.equal(p1.state().mini.win.length, 4);
   assert.equal((await one(env, 'SELECT status, winner_id FROM game_matches WHERE room_code = ?1', code) as any).winner_id, a.guestId);
-  const c4 = (await api(env, 'GET', '/api/leaderboard?game=connect4')).data;
-  assert.equal(c4.rows.length, 2);
-  assert.equal(c4.rows[0].nickname, a.name);
-  assert.equal(c4.rows[0].wins, 1);
-  assert.equal((await api(env, 'GET', '/api/leaderboard')).data.rows.length, 0, 'mini games never leak into the WordDuel leaderboard');
-  assert.equal((await api(env, 'GET', '/api/leaderboard?game=nope')).status, 400);
   // rematch
   await p1.send({ t: 'play_again' }); await p2.send({ t: 'play_again' });
   assert.equal(p1.state().phase, 'playing');

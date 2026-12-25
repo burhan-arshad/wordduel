@@ -2,7 +2,7 @@
 
 PlayDen is a free place to play real-time games with friends on your phone (2 to 4 players). **WordDuel** is one of the games. (Technical names such as the `wordduel-db` database keep their old name on purpose, so nothing has to be recreated.)
 
-A free, real-time, two-player word guessing duel. Each player secretly picks a word, then they take turns guessing one letter of the other's word. Stuck? Ask your opponent for a hint - **they** decide what to give you. Includes live chat, synchronized shared music, a leaderboard, a feedback form and a secure admin dashboard.
+A free, real-time, two-player word guessing duel. Each player secretly picks a word, then they take turns guessing one letter of the other's word. Stuck? Ask your opponent for a hint - **they** decide what to give you. Includes live chat, synchronized shared music, a feedback form and a secure admin dashboard.
 
 Everything runs on **one Cloudflare Worker**: static frontend (Workers Static Assets), API (Workers), one SQLite-backed **Durable Object per room** (WebSockets with the Hibernation API) and **D1** for persistent records. No other provider, no paid service.
 
@@ -28,7 +28,7 @@ Full steps: [docs/SETUP.md](docs/SETUP.md) - deploy: [docs/DEPLOYMENT.md](docs/D
 | Tug of War | Tap as fast as you can, best of 3 rounds |
 | Word Chain | Each word starts with the last letter of the previous one; the timer shrinks |
 
-All games share the room link, chat, synced YouTube music, rematch, "your turn" alert and a per-game leaderboard. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
+All games share the room link, chat, synced YouTube music, rematch, and the "your turn" alert. Game logic is server-side (`src/game/engine.ts` for WordDuel, `src/game/games.ts` for the others); UIs are in `public/js/games.js`. **Upgrading an existing deployment: run `npx wrangler d1 migrations apply wordduel-db --remote` again (migration 0002 adds the `game` column).**
 
 ## How WordDuel works
 1. Create a room (nickname + avatar + **2, 3 or 4 players**) and send the invite link; the friends join until the room is full (one more is refused).
@@ -126,4 +126,8 @@ All four work with 2, 3 and 4 players. Add your own typing texts in `TYPING_TEXT
 - **Snakes & Ladders:** classic 10x10 board with 8 snakes and 8 ladders, exact number needed for 100.
 
 All four work with 2, 3 and 4 players.
+
+## Look and fonts
+
+The look is "sticker paper": cream background with a dot grid, thick ink outlines, hard offset shadows and flat bright colours (no glows, no gradients). Fonts are self-hosted from `public/fonts/` (Lilita One for headings and buttons, Nunito for text), both under the SIL Open Font License (the licence files are next to the fonts). The colours are variables at the top of `public/css/style.css` (`--bg`, `--ink`, `--violet` is the main red-orange, `--amber` the yellow...), so a different palette is a few lines.
 

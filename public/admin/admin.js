@@ -200,7 +200,7 @@ const VIEWS = {
       ['synonymHints', 'Synonym hints per player', 'int'], ['letterHintEnabled', 'Letter hint available', 'bool'],
       ['hintTimeoutSeconds', 'Hint request timeout (seconds)', 'int'], ['keyboardLayout', 'Keyboard layout', 'enum:qwerty,alphabetical'],
       ['keyboardSounds', 'Sound effects on', 'bool'], ['chatEnabled', 'Chat enabled', 'bool'], ['musicEnabled', 'Music enabled', 'bool'],
-      ['leaderboardEnabled', 'Leaderboard enabled', 'bool'], ['maintenanceMode', 'Maintenance mode (blocks new rooms)', 'bool'],
+      ['maintenanceMode', 'Maintenance mode (blocks new rooms)', 'bool'],
       ['nicknameMinLength', 'Nickname min length', 'int'], ['nicknameMaxLength', 'Nickname max length', 'int'],
       ['blockedNicknameWords', 'Blocked nickname words (comma separated)', 'text'], ['maxActiveRooms', 'Maximum active rooms', 'int'],
     ];

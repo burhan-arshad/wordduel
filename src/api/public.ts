@@ -6,7 +6,6 @@ import { AVATARS, normalizeNickname, normalizeRoomCode, validateAvatar, validate
 import { loadSettings } from '../database/settings';
 import { upsertGuest } from '../database/players';
 import { countActiveRooms, createRoomRows, getRoom, releaseClosedCode, setRoomStatus } from '../database/rooms';
-import { getLeaderboard } from '../database/leaderboard';
 import { publicSettings } from '../game/settings';
 import { isGameId, MIN_PLAYERS, MAX_PLAYERS } from '../game/games';
 
@@ -49,13 +48,6 @@ export async function handlePublic(req: Request, env: Env, url: URL): Promise<Re
     return json({ ok: true, exists: true, game: room.game });
   }
 
-  if (path === '/api/leaderboard' && method === 'GET') {
-    const s = await loadSettings(env.DB);
-    if (!s.leaderboardEnabled) return json({ ok: true, enabled: false, rows: [] });
-    const g = url.searchParams.get('game') ?? 'wordduel';
-    if (!isGameId(g)) return apiError(400, 'invalid_game', 'Unknown game.');
-    return json({ ok: true, enabled: true, game: g, rows: await getLeaderboard(env.DB, 50, g) });
-  }
 
   if (path === '/api/music' && method === 'GET') {
     const s = await loadSettings(env.DB);

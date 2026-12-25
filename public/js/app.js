@@ -87,7 +87,6 @@ function screenHome() {
       h('div', { class: 'gamegrid' }, ...GAME_ORDER.map(gameCard)),
       h('button', { class: 'btn block', onclick: () => screenJoin() }, icon('log-in'), 'Join with a code'),
       h('div', { class: 'row tri' },
-        h('button', { class: 'btn grow', onclick: () => screenLeaderboard() }, icon('trophy'), 'Leaderboard'),
         h('button', { class: 'btn grow', onclick: () => screenAbout() }, icon('info'), 'About'),
         h('button', { class: 'btn grow', onclick: () => screenCredits() }, icon('heart'), 'Credits'))),
     h('div', { class: 'card howto' },
@@ -186,30 +185,6 @@ function rememberIdentity(r, nickname, avatar) {
 
 function screenLoading(text) {
   show('loading', h('div', { class: 'center', style: 'margin:auto' }, h('div', { class: 'pulse bigic' }, icon('zap')), h('p', { class: 'sub' }, text)));
-}
-
-async function screenLeaderboard(game = 'wordduel') {
-  const body = h('div', { class: 'stack' }, h('div', { class: 'sub center' }, 'Loading…'));
-  const tabs = h('div', { class: 'lbtabs', role: 'tablist' }, ...GAME_ORDER.map((id) => h('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': String(id === game), onclick: () => screenLeaderboard(id) }, GAME_META[id].name)));
-  show('leaderboard', h('div', { class: 'stack' }, backBar('Leaderboard'), tabs, body));
-  const r = await api(`/api/leaderboard?game=${game}`);
-  if (S.screen !== 'leaderboard') return;
-  if (!r.ok) { body.replaceChildren(h('div', { class: 'error' }, r.message || 'Could not load.')); return; }
-  if (!r.enabled) { body.replaceChildren(h('div', { class: 'note' }, 'The leaderboard is turned off right now.')); return; }
-  const wd = game === 'wordduel';
-  const rows = r.rows.map((p, i) => h('tr', {},
-    h('td', { class: 'rank' }, wd && p.best_attempts == null ? '-' : String(i + 1)),
-    h('td', {}, h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, avatar(p.avatar, 26), p.nickname)),
-    h('td', {}, String(p.played)), h('td', {}, String(p.wins)), h('td', {}, String(p.losses)),
-    ...(wd ? [h('td', {}, p.best_attempts ?? '-'), h('td', {}, p.avg_attempts ?? '-')] : []), h('td', {}, `${p.win_pct}%`)));
-  const heads = wd ? ['#', 'Player', 'Played', 'Wins', 'Losses', 'Best', 'Avg', 'Win %'] : ['#', 'Player', 'Played', 'Wins', 'Losses', 'Win %'];
-  body.replaceChildren(
-    r.rows.length
-      ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ...heads.map((t) => h('th', {}, t)))), h('tbody', {}, ...rows)))
-      : h('div', { class: 'note' }, 'No finished matches yet. Be the first on the board!'),
-    h('div', { class: 'note' }, wd
-      ? 'Ranked by fewest attempts in a won match; ties go to more wins, then the faster win. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'
-      : 'Ranked by wins, then win rate. Only completed matches count. Your guest identity lives in this browser, so clearing site data may make your record unrecoverable.'));
 }
 
 function screenAbout() {
@@ -774,7 +749,7 @@ function screenResult() {
   show('result', el, (st) => {
     const me = st.seat, r = st.result, n = st.players.length;
     const win = r.winner === me;
-    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#8b6cff', '#22d3ee', '#ff4d8d', '#fbbf24', '#34d399'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
+    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#ff5a36', '#ffc531', '#5ec8ff', '#7be0a8', '#ff6fa5'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
     const wordTiles = (idx) => {
       const c = h('div', { class: 'tiles small' });
       const w = r.words?.[idx] || '';

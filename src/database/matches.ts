@@ -25,7 +25,7 @@ export async function markMatchStarted(db: D1Database, s: RoomState): Promise<vo
 
 /**
  * Persist the final record of a match (completed or abandoned). Idempotent: safe to call twice.
- * Only 'completed' matches count towards the leaderboard.
+ * Only 'completed' matches are counted as finished games.
  */
 export async function persistMatch(db: D1Database, s: RoomState, status: 'completed' | 'abandoned', now: number): Promise<void> {
   const stmts: D1PreparedStatement[] = [];

@@ -8,7 +8,6 @@ export interface Settings {
   keyboardSounds: boolean;
   chatEnabled: boolean;
   musicEnabled: boolean;
-  leaderboardEnabled: boolean;
   maintenanceMode: boolean;
   nicknameMinLength: number;
   nicknameMaxLength: number;
@@ -26,7 +25,6 @@ export const DEFAULT_SETTINGS: Settings = {
   keyboardSounds: true,
   chatEnabled: true,
   musicEnabled: true,
-  leaderboardEnabled: true,
   maintenanceMode: false,
   nicknameMinLength: 2,
   nicknameMaxLength: 16,
@@ -54,7 +52,6 @@ export const SETTING_SPECS: Spec[] = [
   { prop: 'keyboardSounds', key: 'keyboard_sounds', type: 'bool' },
   { prop: 'chatEnabled', key: 'chat_enabled', type: 'bool' },
   { prop: 'musicEnabled', key: 'music_enabled', type: 'bool' },
-  { prop: 'leaderboardEnabled', key: 'leaderboard_enabled', type: 'bool' },
   { prop: 'maintenanceMode', key: 'maintenance_mode', type: 'bool' },
   { prop: 'nicknameMinLength', key: 'nickname_min_length', type: 'int', min: 1, max: 10 },
   { prop: 'nicknameMaxLength', key: 'nickname_max_length', type: 'int', min: 3, max: 32 },
@@ -145,7 +142,6 @@ export function publicSettings(s: Settings) {
     keyboardSounds: s.keyboardSounds,
     chatEnabled: s.chatEnabled,
     musicEnabled: s.musicEnabled,
-    leaderboardEnabled: s.leaderboardEnabled,
     maintenanceMode: s.maintenanceMode,
     nicknameMinLength: s.nicknameMinLength,
     nicknameMaxLength: s.nicknameMaxLength,
