@@ -129,5 +129,4 @@ All four work with 2, 3 and 4 players.
 
 ## Look and fonts
 
-The look is "sticker paper": cream background with a dot grid, thick ink outlines, hard offset shadows and flat bright colours (no glows, no gradients). Fonts are self-hosted from `public/fonts/` (Lilita One for headings and buttons, Nunito for text), both under the SIL Open Font License (the licence files are next to the fonts). The colours are variables at the top of `public/css/style.css` (`--bg`, `--ink`, `--violet` is the main red-orange, `--amber` the yellow...), so a different palette is a few lines.
-
+The look is the black and red game theme. The block at the very end of `public/css/style.css` ("Improvements") adds the fonts (Lilita One for headings and buttons, Nunito for text, both self-hosted in `public/fonts/` under the SIL Open Font License, licence files included) and switches off two big blurred blobs that drifted around the page (heavy for phones). Delete that block to get the plain theme. The colours are variables at the top of the stylesheet.

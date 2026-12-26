@@ -1126,21 +1126,21 @@ export function createGames(ctx) {
     const NS = 'http://www.w3.org/2000/svg';
     const mk = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); if (text != null) e.textContent = text; return e; };
     const center = (n) => { const row = Math.floor((n - 1) / 10), col = row % 2 === 0 ? (n - 1) % 10 : 9 - ((n - 1) % 10); return [col * 40 + 20, (9 - row) * 40 + 20]; };
-    const COL = ['#ff5a5f', '#ffc531', '#5ec8ff', '#7be0a8'];
+    const COL = ['#e11d48', '#f59e0b', '#0ea5e9', '#22c55e'];
     let built = false;
     const tokens = mk('g', {});
     function build(m) {
-      for (let n = 1; n <= 100; n++) { const [x, y] = center(n); svg.append(mk('rect', { x: x - 20, y: y - 20, width: 40, height: 40, fill: (Math.floor((n - 1) / 10) + (n - 1)) % 2 ? '#ffe9b8' : '#fffaf0', stroke: '#1d1a24', 'stroke-width': 0.8 }), mk('text', { x: x - 17, y: y - 9, 'font-size': 9, 'font-weight': 800, fill: '#6a6275' }, String(n))); }
+      for (let n = 1; n <= 100; n++) { const [x, y] = center(n); svg.append(mk('rect', { x: x - 20, y: y - 20, width: 40, height: 40, fill: (Math.floor((n - 1) / 10) + (n - 1)) % 2 ? '#2a2536' : '#1f1a2e', stroke: '#3b3552', 'stroke-width': 0.5 }), mk('text', { x: x - 17, y: y - 9, 'font-size': 9, fill: '#8f8aa3' }, String(n))); }
       for (const [a, b] of Object.entries(m.ladders)) {
         const [x1, y1] = center(+a), [x2, y2] = center(b);
         const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), nx = (-dy / len) * 5, ny = (dx / len) * 5;
-        svg.append(mk('line', { x1: x1 + nx, y1: y1 + ny, x2: x2 + nx, y2: y2 + ny, stroke: '#b9803f', 'stroke-width': 3, 'stroke-linecap': 'round' }), mk('line', { x1: x1 - nx, y1: y1 - ny, x2: x2 - nx, y2: y2 - ny, stroke: '#b9803f', 'stroke-width': 3, 'stroke-linecap': 'round' }));
-        for (let k = 1; k < len / 14; k++) { const t = (k * 14) / len; svg.append(mk('line', { x1: x1 + dx * t + nx, y1: y1 + dy * t + ny, x2: x1 + dx * t - nx, y2: y1 + dy * t - ny, stroke: '#8a5a22', 'stroke-width': 2.5 })); }
+        svg.append(mk('line', { x1: x1 + nx, y1: y1 + ny, x2: x2 + nx, y2: y2 + ny, stroke: '#d6a15c', 'stroke-width': 3, 'stroke-linecap': 'round' }), mk('line', { x1: x1 - nx, y1: y1 - ny, x2: x2 - nx, y2: y2 - ny, stroke: '#d6a15c', 'stroke-width': 3, 'stroke-linecap': 'round' }));
+        for (let k = 1; k < len / 14; k++) { const t = (k * 14) / len; svg.append(mk('line', { x1: x1 + dx * t + nx, y1: y1 + dy * t + ny, x2: x1 + dx * t - nx, y2: y1 + dy * t - ny, stroke: '#b9803f', 'stroke-width': 2.5 })); }
       }
       for (const [a, b] of Object.entries(m.snakes)) {
         const [x1, y1] = center(+a), [x2, y2] = center(b);
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), nx = (-dy / len) * 22, ny = (dx / len) * 22;
-        svg.append(mk('path', { d: `M${x1} ${y1} C${x1 + nx} ${y1 + ny + (my - y1) / 2} ${x2 - nx} ${y2 - ny - (y2 - my) / 2} ${x2} ${y2}`, fill: 'none', stroke: '#2fbf71', 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 1 }), mk('circle', { cx: x1, cy: y1, r: 7, fill: '#12935a', stroke: '#1d1a24', 'stroke-width': 1 }), mk('circle', { cx: x1 - 2, cy: y1 - 2, r: 1.6, fill: '#fff' }), mk('circle', { cx: x1 + 2, cy: y1 - 2, r: 1.6, fill: '#fff' }));
+        svg.append(mk('path', { d: `M${x1} ${y1} C${x1 + nx} ${y1 + ny + (my - y1) / 2} ${x2 - nx} ${y2 - ny - (y2 - my) / 2} ${x2} ${y2}`, fill: 'none', stroke: '#16a34a', 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0.9 }), mk('circle', { cx: x1, cy: y1, r: 7, fill: '#15803d' }), mk('circle', { cx: x1 - 2, cy: y1 - 2, r: 1.6, fill: '#fff' }), mk('circle', { cx: x1 + 2, cy: y1 - 2, r: 1.6, fill: '#fff' }));
         void mx;
       }
       svg.append(tokens);
@@ -1161,7 +1161,7 @@ export function createGames(ctx) {
         const [x, y] = pos === 0 ? [24 + i * 26, 424] : center(pos);
         const ox = pos === 0 ? 0 : (i % 2) * 12 - 6, oy = pos === 0 ? 0 : (i >> 1) * 12 - 6;
         const g = mk('g', {});
-        g.append(mk('circle', { cx: x + ox, cy: y + oy, r: 9, fill: COL[i], stroke: '#1d1a24', 'stroke-width': i === st.seat ? 2.5 : 1.5 }), mk('text', { x: x + ox, y: y + oy + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 900, fill: '#1d1a24' }, String(i + 1)));
+        g.append(mk('circle', { cx: x + ox, cy: y + oy, r: 9, fill: COL[i], stroke: i === st.seat ? '#fff' : '#0b0b0f', 'stroke-width': 2 }), mk('text', { x: x + ox, y: y + oy + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 900, fill: '#fff' }, String(i + 1)));
         return g;
       }));
       st.players.forEach(() => {});
@@ -1182,7 +1182,7 @@ export function createGames(ctx) {
     const HOME = { 0: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]], 13: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]], 26: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]], 39: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]] };
     const YARD = { 0: [0, 0], 13: [0, 9], 26: [9, 9], 39: [9, 0] };
     const GOAL = { 0: [-1, 0], 13: [0, -1], 26: [1, 0], 39: [0, 1] };
-    const COL = ['#ff5a5f', '#ffc531', '#5ec8ff', '#7be0a8'];
+    const COL = ['#e11d48', '#f59e0b', '#0ea5e9', '#22c55e'];
     const px = (r, c) => [(c + 0.5) * 10, (r + 0.5) * 10];
     const svg = mk('svg', { viewBox: '0 0 150 150', class: 'ludoboard', role: 'img', 'aria-label': 'Ludo board' });
     const tokensG = mk('g', {});
@@ -1197,19 +1197,19 @@ export function createGames(ctx) {
       const m = st.mini;
       for (const start of m.starts) { // the four yards
         const [yr, yc] = YARD[start], seat = seatOfStart(start, st), colr = seat >= 0 ? COL[seat] : '#3b3846';
-        svg.append(mk('rect', { x: yc * 10, y: yr * 10, width: 60, height: 60, fill: colr, opacity: 0.45, stroke: '#1d1a24', 'stroke-width': 0.5, rx: 3 }), mk('rect', { x: yc * 10 + 8, y: yr * 10 + 8, width: 44, height: 44, fill: '#fffaf0', stroke: '#1d1a24', 'stroke-width': 0.6, rx: 6 }));
+        svg.append(mk('rect', { x: yc * 10, y: yr * 10, width: 60, height: 60, fill: colr, opacity: 0.25, rx: 3 }), mk('rect', { x: yc * 10 + 8, y: yr * 10 + 8, width: 44, height: 44, fill: '#14111f', rx: 6 }));
         for (const [a, b] of [[1.5, 1.5], [1.5, 4.5], [4.5, 1.5], [4.5, 4.5]]) svg.append(mk('circle', { cx: (yc + b) * 10, cy: (yr + a) * 10, r: 4.4, fill: colr, opacity: 0.35 }));
       }
       PATH.forEach(([r, c], idx) => {
         const owner = m.starts.indexOf(idx), seat = owner >= 0 ? seatOfStart(idx, st) : -1, safe = m.safe.includes(idx);
-        svg.append(mk('rect', { x: c * 10 + 0.4, y: r * 10 + 0.4, width: 9.2, height: 9.2, fill: owner >= 0 ? (seat >= 0 ? COL[seat] : '#cfc8da') : '#ffffff', stroke: '#1d1a24', 'stroke-width': 0.5, rx: 1 }));
-        if (safe) svg.append(mk('text', { x: c * 10 + 5, y: r * 10 + 7.2, 'text-anchor': 'middle', 'font-size': 6, fill: owner >= 0 ? '#1d1a24' : '#f59e0b' }, '★'));
+        svg.append(mk('rect', { x: c * 10 + 0.4, y: r * 10 + 0.4, width: 9.2, height: 9.2, fill: owner >= 0 ? (seat >= 0 ? COL[seat] : '#3b3846') : '#2a2536', stroke: '#14111f', 'stroke-width': 0.4, rx: 1 }));
+        if (safe) svg.append(mk('text', { x: c * 10 + 5, y: r * 10 + 7.2, 'text-anchor': 'middle', 'font-size': 6, fill: owner >= 0 ? '#fff' : '#fbbf24' }, '★'));
       });
       for (const start of m.starts) {
         const seat = seatOfStart(start, st);
-        HOME[start].forEach(([r, c]) => svg.append(mk('rect', { x: c * 10 + 0.4, y: r * 10 + 0.4, width: 9.2, height: 9.2, fill: seat >= 0 ? COL[seat] : '#cfc8da', opacity: 0.9, stroke: '#1d1a24', 'stroke-width': 0.3, rx: 1 })));
+        HOME[start].forEach(([r, c]) => svg.append(mk('rect', { x: c * 10 + 0.4, y: r * 10 + 0.4, width: 9.2, height: 9.2, fill: seat >= 0 ? COL[seat] : '#3b3846', opacity: 0.55, rx: 1 })));
       }
-      svg.append(mk('rect', { x: 60, y: 60, width: 30, height: 30, fill: '#fff8ea', stroke: '#1d1a24', 'stroke-width': 0.6 }), mk('text', { x: 75, y: 78, 'text-anchor': 'middle', 'font-size': 14 }, '🏠'));
+      svg.append(mk('rect', { x: 60, y: 60, width: 30, height: 30, fill: '#14111f' }), mk('text', { x: 75, y: 78, 'text-anchor': 'middle', 'font-size': 14 }, '🏠'));
       svg.append(tokensG);
       built = true;
     }
@@ -1239,7 +1239,7 @@ export function createGames(ctx) {
         const x = x0 + n * 1.6, y = y0 - n * 1.6;
         const legal = choosing && seat === me && m.legal.includes(k);
         const g = mk('g', { class: `ltoken${legal ? ' legal' : ''}`, tabindex: legal ? 0 : -1, role: legal ? 'button' : 'img', 'aria-label': `${p.nickname} token ${k + 1}` });
-        g.append(mk('circle', { cx: x, cy: y, r: 3.9, fill: COL[seat], stroke: '#1d1a24', 'stroke-width': legal ? 1.4 : 0.8 }), mk('text', { x, y: y + 1.5, 'text-anchor': 'middle', 'font-size': 4.2, 'font-weight': 900, fill: '#1d1a24' }, String(k + 1)));
+        g.append(mk('circle', { cx: x, cy: y, r: 3.9, fill: COL[seat], stroke: legal ? '#fff' : '#0b0b0f', 'stroke-width': legal ? 1.2 : 0.7 }), mk('text', { x, y: y + 1.5, 'text-anchor': 'middle', 'font-size': 4.2, 'font-weight': 900, fill: '#fff' }, String(k + 1)));
         if (legal) { g.addEventListener('click', () => { sfx.drop(); mg('move', { token: k }); }); g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mg('move', { token: k }); } }); }
         return g;
       })));
@@ -1282,7 +1282,7 @@ export function createGames(ctx) {
       const wantAgain = st.players.filter((p, i) => i !== me && p.playAgain);
       const waitingFor = st.players.filter((p) => !p.playAgain);
       const offline = others.some((p) => !p.connected);
-      const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#ff5a36', '#ffc531', '#5ec8ff', '#7be0a8', '#1d1a24'][i % 5]};animation-duration:${2.4 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
+      const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#ff4d7a', '#ff8a4c', '#fbbf24', '#34d399', '#ffffff'][i % 5]};animation-duration:${2.4 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
       let table = null;
       if (rows.length && n === 2) {
         const opp_ = st.players[1 - me];

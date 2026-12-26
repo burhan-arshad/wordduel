@@ -749,7 +749,7 @@ function screenResult() {
   show('result', el, (st) => {
     const me = st.seat, r = st.result, n = st.players.length;
     const win = r.winner === me;
-    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#ff5a36', '#ffc531', '#5ec8ff', '#7be0a8', '#ff6fa5'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
+    const confetti = win ? h('div', { class: 'confetti' }, ...Array.from({ length: 36 }, (_, i) => h('i', { style: `left:${(i * 29) % 100}%;background:${['#8b6cff', '#22d3ee', '#ff4d8d', '#fbbf24', '#34d399'][i % 5]};animation-duration:${2 + (i % 5) * 0.5}s;animation-delay:${(i % 7) * 0.12}s` }))) : null;
     const wordTiles = (idx) => {
       const c = h('div', { class: 'tiles small' });
       const w = r.words?.[idx] || '';
